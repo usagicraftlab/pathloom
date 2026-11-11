@@ -5,10 +5,15 @@ const dot=(a,b)=>a.reduce((sum,value,index)=>sum+value*b[index],0);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const normalize=value=>{const length=Math.hypot(...value);return length>1e-9?value.map(axis=>axis/length):null};
 const faceCenter=face=>face.bounds[0].map((value,axis)=>(value+face.bounds[1][axis])/2);
+export const DEFAULT_SKETCH_PLANES={
+  XY:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],normal:[0,0,1]},
+  YZ:{origin:[0,0,0],u:[0,1,0],v:[0,0,1],normal:[1,0,0]},
+  XZ:{origin:[0,0,0],u:[1,0,0],v:[0,0,1],normal:[0,-1,0]},
+};
 
 export const FACE_POLYLINE_SPEC={
   label:'Polyline',group:'Curve',
-  description:'Pick a planar STEP face, then place points directly on that face.',
+  description:'Choose XY, YZ, XZ or a planar STEP face, then place points on that plane.',
   accepts:'surface',returns:'curve',params:{closed:'boolean',constraint:'number'},defaults:{closed:false,constraint:0},
   choices:{constraint:[{value:0,label:'Free'},{value:1,label:'Horizontal'},{value:2,label:'Vertical'}]},
 };
@@ -49,6 +54,10 @@ export function surfaceFacePlane(surface,faceIndex){
 
 export function facePointToUv(point,plane){const delta=subtract(point,plane.origin);return[dot(delta,plane.u),dot(delta,plane.v)]}
 export function faceUvToPoint(point,plane){return plane.origin.map((value,index)=>value+plane.u[index]*point[0]+plane.v[index]*point[1])}
+export function sketchPlane(sketch,source){
+  if(DEFAULT_SKETCH_PLANES[sketch?.plane])return DEFAULT_SKETCH_PLANES[sketch.plane];
+  return surfaceFacePlane(source,sketch?.faceIndex);
+}
 export function constrainFacePoint(point,previous,mode=0){
   if(!previous)return[...point];
   if(mode===1)return[point[0],previous[1]];
@@ -57,12 +66,12 @@ export function constrainFacePoint(point,previous,mode=0){
 }
 
 export function executeFacePolyline(source,sketch,closed=false){
-  const plane=surfaceFacePlane(source,sketch?.faceIndex);
-  if(!plane)throw new Error('Polyline needs a valid planar STEP face');
+  const plane=sketchPlane(sketch,source);
+  if(!plane)throw new Error('Polyline needs a valid sketch plane');
   const points=sketch.points.map(point=>faceUvToPoint(point,plane));
   if(points.length<2)throw new Error('Polyline needs at least two points');
   if(closed&&points.length>2)points.push([...points[0]]);
-  return[{points,faceIndex:sketch.faceIndex,inputId:sketch.inputId}];
+  return[{points,...(sketch.plane?{plane:sketch.plane}:{faceIndex:sketch.faceIndex,inputId:sketch.inputId})}];
 }
 
 function sampleSpline(points,{closed=false,tension=0,samples=96}={}){
@@ -91,7 +100,12 @@ export function executeFaceSketch(source,step,params={}){
 }
 
 export function validateFaceSketch(step,inputs,finite=Number.isFinite){
-  const sketch=step.sketch,input=inputs.get(sketch?.inputId);
+  const sketch=step.sketch;
+  if(sketch?.plane!==undefined)return step.operation==='face-polyline'&&
+    Object.hasOwn(DEFAULT_SKETCH_PLANES,sketch.plane)&&step.source==null&&
+    Array.isArray(sketch.points)&&sketch.points.length<=256&&
+    sketch.points.every(point=>Array.isArray(point)&&point.length===2&&point.every(value=>finite(value)&&Math.abs(value)<=10000));
+  const input=inputs.get(sketch?.inputId);
   return !!sketch&&typeof sketch==='object'&&typeof sketch.inputId==='string'&&
     step.source===`input:${sketch.inputId}`&&Number.isInteger(sketch.faceIndex)&&sketch.faceIndex>=0&&
     input?.faces?.[sketch.faceIndex]?.planar===true&&Array.isArray(sketch.points)&&sketch.points.length<=256&&

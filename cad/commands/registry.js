@@ -210,6 +210,7 @@ add("C03", "Polyline", "curve.polyline", {
     [20, 10, 0],
   ],
   closed: false,
+  plane: xy(),
 });
 add(
   "C04",

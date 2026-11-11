@@ -66,22 +66,32 @@ test('canvas prompt visibly creates a detached component at the requested positi
   expect(errors).toEqual([]);
 });
 
-test('blank-canvas left click stays idle and right-click Create new component opens the prompt',async({page})=>{
+test('blank-canvas left click stays idle and double-click Create new component opens the prompt',async({page})=>{
   await start(page);const viewport=page.locator('.node-viewport'),bounds=await viewport.boundingBox();
   await page.mouse.click(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
   const card=page.locator('.ai-component-card');await expect(card).toBeHidden();
   await page.mouse.click(bounds.x+bounds.width-12,bounds.y+bounds.height-12,{button:'right'});
+  await expect(page.getByRole('searchbox',{name:'Search components'})).toBeHidden();
+  await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
   await page.getByRole('button',{name:'Create new component',exact:true}).click();await expect(card).toBeVisible();
   const rect=await card.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(bounds.x);expect(rect.x+rect.width).toBeLessThanOrEqual(bounds.x+bounds.width+1);expect(rect.y+rect.height).toBeLessThanOrEqual(bounds.y+bounds.height+1);
   await card.getByRole('textbox').fill('canvasから直接生成');await card.getByRole('textbox').press('Control+Enter');await expect(card).toHaveAttribute('data-phase','done');
   await expect(page.locator('#cadChatForm')).toHaveCount(0);
 });
 
-test('right-click menu adds a Spline and immediately starts STEP face selection',async({page})=>{
-  await start(page);await page.locator('#cadSteps').click({button:'right'});
+test('double-click menu adds a Spline and starts STEP face selection',async({page})=>{
+  await start(page);const viewport=page.locator('.node-viewport'),bounds=await viewport.boundingBox();await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
   const search=page.getByRole('searchbox',{name:'Search components'});await search.fill('Spline');await search.press('Enter');
   await expect(page.locator('.operation-shell').filter({hasText:'Spline'})).toHaveCount(1);
   await expect(page.locator('#cadStatus')).toContainText('Splineを作成するSTEPの平面');
+});
+
+test('Polyline selects a default plane without a STEP input',async({page})=>{
+  await start(page);const viewport=page.locator('.node-viewport'),bounds=await viewport.boundingBox();await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
+  const search=page.getByRole('searchbox',{name:'Search components'});await search.fill('Polyline');await search.press('Enter');
+  await page.getByRole('button',{name:'Fit nodes'}).click();const polyline=page.locator('.operation-shell').filter({hasText:'Polyline'}).last();await polyline.dblclick();
+  await page.getByRole('button',{name:'YZ平面',exact:true}).click();
+  await expect(page.locator('#cadStatus')).toContainText('クリックして点を追加');
 });
 
 test('closing or repositioning an instruction card preserves its unsent draft',async({page})=>{

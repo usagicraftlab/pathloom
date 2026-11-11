@@ -125,7 +125,7 @@
             <div class="island-content">
               <div hidden>              <label class="field-row"><span>Name</span><input id="cadName" maxlength="120"></label>
               <div class="cad-buttons"><button id="cadNew" type="button">＋ New</button><button id="cadUndo" type="button">Undo</button><button id="cadRedo" type="button">Redo</button></div>
-              <div class="cad-buttons"><select id="cadAddInputType" aria-label="New input type"><option value="curve">Curve</option><option value="point">Point</option><option value="number">Number</option><option value="list">Number list</option></select><button id="cadAddInput" type="button">＋ Input</button><button id="importDxf" type="button">＋ Import DXF</button><input id="dxfInput" type="file" accept=".dxf,application/dxf" multiple hidden></div>
+              <div class="cad-buttons"><select id="cadAddInputType" aria-label="New input type"><option value="point">Point</option><option value="number">Number</option><option value="list">Number list</option></select><button id="cadAddInput" type="button">＋ Input</button></div>
 </div>
 
               <div id="cadInputList"></div>
@@ -133,9 +133,6 @@
                 <label class="cad-checkbox"><input id="cadExposeInput" type="checkbox">Show in Parameters</label><label class="field-row"><span>Input name</span><input id="cadInputName" maxlength="120"></label>
                 <div id="cadParameters"></div>
                 <details id="cadNumberRange" class="cad-secondary"><summary>Range &amp; unit</summary><label class="field-row"><span>Min</span><input id="cadNumbermin" type="number"></label><label class="field-row"><span>Max</span><input id="cadNumbermax" type="number"></label><label class="field-row"><span>Step</span><input id="cadNumberstep" type="number"></label><label class="field-row"><span>Unit</span><input id="cadNumberunit" maxlength="12"></label></details>
-                <div id="cadCurveSettings">
-                  <details class="cad-secondary"><summary>Curve settings</summary><label class="field-row"><span>Type</span><select id="cadCurveType"><option value="control">Control points</option><option value="polyline">Polyline</option></select></label><label class="cad-checkbox"><input id="cadCurveClosed" type="checkbox">Closed</label><button id="cadDrawNew" type="button">Draw new</button><details class="cad-secondary"><summary>Point coordinates</summary><div id="cadPoints"></div><button id="cadAddPoint" type="button">＋ Point</button></details></details>
-                </div>
                 <div id="cadPointSettings"><label class="field-row"><span>X</span><input id="cadPoint0" type="number" step=".5"></label><label class="field-row"><span>Y</span><input id="cadPoint1" type="number" step=".5"></label><label class="field-row"><span>Z</span><input id="cadPoint2" type="number" step=".5"></label></div>
                 <div id="cadListSettings"><textarea id="cadListValues" rows="3" aria-label="Number list values" placeholder="0, 1, 2"></textarea></div>
               </div>
@@ -168,7 +165,7 @@
           <div id="filamentUsageDetails"></div>
         </section>
         <div id="printOrderMarkers" aria-hidden="true"></div>
-        <div id="emptyState" class="empty-state" hidden><strong>Add a .toolpath file</strong><span>Pathloom reads path order, tool ID and XYZ points.</span></div>
+
         <div id="buildVolumeLabel" class="viewport-label" hidden>BUILD PLATE · 250 × 210 mm · MAX HEIGHT 220 mm</div>
         <div class="preview-object-control" aria-label="Preview object"><button id="previousObject" aria-label="Previous object">‹</button><span id="previewObjectName">No objects</span><button id="nextObject" aria-label="Next object">›</button></div>
         <div class="layer-control"><span>LAYER</span><input id="layerSlider" type="range" min="1" max="1" value="1" step="1" orient="vertical" aria-label="Preview layer"><span id="layerValue">1 / 1</span><div id="layerPauseMarkers" aria-label="Print pauses"></div></div>

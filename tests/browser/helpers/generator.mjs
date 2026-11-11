@@ -5,7 +5,9 @@ export async function ensurePrintableGenerator(page) {
     return;
   }
   for (const name of ["Rectangle", "Stack / loft"]) {
-    await page.locator("#cadSteps").click({ button: "right" });
+    const viewport = page.locator(".node-viewport");
+    const bounds = await viewport.boundingBox();
+    await page.mouse.dblclick(bounds.x + bounds.width - 12, bounds.y + bounds.height - 12);
     const search = page.getByRole("searchbox", { name: "Search components" });
     await search.fill(name);
     await search.press("Enter");

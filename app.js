@@ -231,7 +231,7 @@ function createInstanceGroup(instanceId,data,source=sourceState.get(data.source)
 }
 function disposeInstance(group){group.traverse(child=>{if(child.isMesh||child.isLine){child.geometry.dispose();child.material.dispose()}});group.removeFromParent()}
 function buildInstances(){
-  schedulePrintEstimate();requestAnimationFrame(()=>window.PathloomCad?.refreshInputs?.());updateLayerRange();$('#emptyState').hidden=sourceState.size>0||importedShapes.length>0;
+  schedulePrintEstimate();requestAnimationFrame(()=>window.PathloomCad?.refreshInputs?.());updateLayerRange();const emptyStateEl=$('#emptyState');if(emptyStateEl)emptyStateEl.hidden=sourceState.size>0||importedShapes.length>0;
   if(!toolpathGroup)return;
   for(const[id,group]of renderedInstances){const instance=instanceState.get(id),source=sourceState.get(instance?.source);if(!source||group.userData.paths!==source.paths){disposeInstance(group);renderedInstances.delete(id)}}
   for(const id of previewGeometryCache.keys())if(!sourceState.has(id)){for(const batch of previewGeometryCache.get(id).batches.values())batch.geometry.dispose();previewGeometryCache.delete(id)}
@@ -478,7 +478,7 @@ function gcodeExportConfig(){
     sources:[...sourceState].map(([id,source])=>[id,{tools:structuredClone([...source.tools])}]),instances:structuredClone([...instanceState])};
 }
 function gcodeExportTargets(config){
-  if(!config.instances.length)throw new Error('Add a .toolpath file first');
+  if(!config.instances.length)throw new Error('No .toolpath file loaded');
   if(config.documentId!==window.PathloomModel?.store.document.id||config.instances.some(([id,p])=>instanceState.get(id)?.source!==p.source))throw new Error('前回の書き出し対象を確認してください');
   const sources=new Map(config.sources.map(([id,options])=>{
     const source=sourceState.get(id);if(!source)throw new Error('前回の書き出し対象を確認してください');
@@ -491,7 +491,7 @@ function generateGcode(config=gcodeExportConfig()){
   const {sources:sourceState,instances:instanceState}=gcodeExportTargets(config),settings=config.settings,configuredBuildVolume=config.profile,
     configuredFilamentDiameter=config.profile.filamentDiameter,configuredStartGcode=config.profile.startGcode,configuredToolChangeGcode=config.profile.toolChangeGcode,configuredEndGcode=config.profile.endGcode;
   window.PathloomModel?.store.resolveBindings();for(const source of sourceState.values())for(const input of source.generator?.inputs||[])if(input.cadBinding&&cadInputUsed(source.generator,input.id)){const binding=window.PathloomModel?.store.document.outputBindings.find(b=>b.id===input.cadBinding.id);if(binding?.status!=='ready'||binding.resolvedResultHash!==input.cadBinding.resultHash)throw new Error(`CAD input ${input.name}: update or repair the CAD binding before exporting`)}
-  if(!instanceState.size)throw new Error('Add a .toolpath file first');
+  if(!instanceState.size)throw new Error('No .toolpath file loaded');
   assertPrintReferencesCurrent(sourceState,settings);
   for(const source of sourceState.values())if(source.generator&&source.generationError)throw new Error(`${source.label}: ${source.generationError}`);
   for(const source of sourceState.values())if(source.generator){const layerHeight=pipelineLayerHeight(source.generator,source.generatorOutputId);if(Number.isFinite(layerHeight)&&layerHeight>0&&Math.abs(layerHeight-settings.printHeight)>1e-6)throw new Error(`Set Print height to ${layerHeight} mm to match ${source.label}`)}
@@ -607,7 +607,7 @@ $('#openSettings').addEventListener('click',()=>openSettings());document.addEven
 $('#printerSettingsTab').addEventListener('click',()=>selectSettingsTab('printer'));$('#filamentSettingsTab').addEventListener('click',()=>selectSettingsTab('filament'));$('#connectionSettingsTab').addEventListener('click',()=>selectSettingsTab('connection'));$('#profilePrinter').addEventListener('change',loadPrinterProfile);$('#printerSelect').addEventListener('change',()=>applyPrinterProfile($('#printerSelect').value));
 $('#printerProfileForm').addEventListener('submit',e=>{e.preventDefault();const profiles=readPrinterProfiles(),name=$('#profilePrinter').value,profile={};for(const[field,basic]of profileFields){const value=Number($(`#${field}`).value);if(!Number.isFinite(value)||value<=0){showToast('Enter positive profile values','error');return}profile[basic]=value}profile.startGcode=$('#profileStartGcode').value.trim();profile.toolChangeGcode=$('#profileToolChangeGcode').value.trim();profile.endGcode=$('#profileEndGcode').value.trim();try{profiles[name]=profile;localStorage.setItem(PROFILE_KEY,JSON.stringify(profiles));$('#printerSelect').value=name;applyPrinterProfile(name);showToast('Printer profile saved')}catch{showToast('Unable to save printer profile','error')}});
 document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&$('#libraryModal').hidden&&!e.altKey&&!e.ctrlKey&&!e.metaKey){const target=e.target;if(target===$('#pathSlider')||target===$('#layerSlider')||!target.closest('input,select,textarea,[contenteditable],button')){e.preventDefault();const step=(e.key==='ArrowRight'||e.key==='ArrowUp'?1:-1)*(e.shiftKey?10:1);if(e.key==='ArrowUp'||e.key==='ArrowDown')stepPreviewLayer(step);else stepLayerPoint(step);return}}if(e.key==='Escape'){if(!$('#libraryModal').hidden)closeLibrary();else $('#colorPopover').hidden=true}if(e.key==='Tab'&&!$('#libraryModal').hidden){const items=[...$('#libraryModal').querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled&&el.getClientRects().length);const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
-$('#arrangeGridSettings').disabled=!$('#autoArrangeEnabled').checked;$('#rowOffsetField').hidden=$('#gridPattern').value!=='staggered';applyPrinterProfile($('#printerSelect').value);renderPalette();renderFilamentLibrary();renderAllUI();initializePreview().catch(err=>{console.error('3D preview initialization failed',err);$('#emptyState').hidden=false;$('#emptyState strong').textContent='3D preview unavailable';$('#emptyState span').textContent='Reload to retry. Settings remain available.';showToast('Unable to load 3D preview. Settings remain available.','error')});
+$('#arrangeGridSettings').disabled=!$('#autoArrangeEnabled').checked;$('#rowOffsetField').hidden=$('#gridPattern').value!=='staggered';applyPrinterProfile($('#printerSelect').value);renderPalette();renderFilamentLibrary();renderAllUI();initializePreview().catch(err=>{console.error('3D preview initialization failed',err);showToast('Unable to load 3D preview. Settings remain available.','error')});
 
 $('#cancelRemoveObject').addEventListener('click',()=>$('#removeObjectDialog').close());
 $('#confirmRemoveObject').addEventListener('click',()=>{const id=pendingSourceRemoval;$('#removeObjectDialog').close();if(sourceState.has(id))removeSource(id)});

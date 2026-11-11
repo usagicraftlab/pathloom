@@ -3371,6 +3371,7 @@ export function initModelWorkspace(api) {
         setStatus("始点へ閉じるスナップ · 確定時に閉じた面を作成します。");
       } else params.points.push(p);
       invalidFields.delete("points");
+      // polylineは作業平面の設定をそのまま使用する
     } else if (op === "curve.rectangle") {
       if (session.drawingMode && session.drawingMode !== "center") {
         const keys = rectanglePointKeys(session);

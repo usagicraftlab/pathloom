@@ -2,7 +2,7 @@ import {printIntroSettings,addPrintIntro} from './print-intro.js';
 import {validateStepMeshes,validateEditableShape} from './step-import.js';
 import {sliceMeshesToPaths} from './step-geometry.js';
 import {BASIC_COMPONENTS,executeBasicComponent,executeCurveInputComponent,inputCurvePoints,COMPONENT_GROUPS} from './cad-components.js';
-import {executeFaceSketch,isFaceSketchOperation,validateFaceSketch} from './face-sketch.js';
+import {DEFAULT_SKETCH_PLANES,executeFaceSketch,isFaceSketchOperation,validateFaceSketch} from './face-sketch.js';
 export {COMPONENT_GROUPS};
 export const isCurveType=type=>['curve','contours','layers','paths'].includes(type);
 export const publicDataType=type=>['curve','contours','layers'].includes(type)?'Curve':type==='paths'?'Toolpaths':type;
@@ -127,6 +127,7 @@ export function validatePipeline(raw){
   const d=structuredClone(raw);validateEditorState(d.editor);if(d.printOutput!==undefined){if(!d.printOutput||typeof d.printOutput!=='object'||Array.isArray(d.printOutput)||d.printOutput.intro!==undefined&&(!d.printOutput.intro||typeof d.printOutput.intro!=='object'||Array.isArray(d.printOutput.intro)))throw new Error('Invalid Print output settings');printIntroSettings(d.printOutput)}
   if(typeof d.name!=='string'||!d.name.trim()||d.name.length>120)throw new Error('Invalid generator name');
   if(!Array.isArray(d.inputs)||d.inputs.length>128||!Array.isArray(d.steps)||d.steps.length>256)throw new Error('Input / operation limit exceeded');
+  if(d.inputs.some(input=>input.type==='curve'&&!input.cadBinding)){const removed=new Set(d.inputs.filter(input=>input.type==='curve'&&!input.cadBinding).map(input=>input.id));d.inputs=d.inputs.filter(input=>input.type!=='curve'||input.cadBinding);const removedRef=id=>typeof id==='string'&&(removed.has(id)||id.startsWith('input:')&&removed.has(id.slice(6)));for(const step of d.steps){if(step.source&&removedRef(step.source)){step.source=null;step.pendingInputs=true}for(const[key,value]of Object.entries(step.params||{}))if(Array.isArray(value)&&value.some(id=>removed.has(id))){step.params[key]=value.filter(id=>!removed.has(id));step.pendingInputs=true}}if(d.output&&removedRef(d.output))d.output=null;for(const output of d.printOutputs||[])if(output.source&&removedRef(output.source))output.source=null;}
   const inputs=new Map(),liveSources=new Set();
   for(const input of d.inputs){
     if(!idValid(input.id)||inputs.has(input.id)||typeof input.name!=='string'||!input.name.trim()||input.name.length>120||typeof input.group!=='string'||input.group.length>80||typeof input.visible!=='boolean')throw new Error('Invalid input identity');
@@ -156,12 +157,13 @@ export function validatePipeline(raw){
     if(!idValid(step.id)||results.has(step.id)||!spec||step.version!==(spec.code!==undefined?spec.version:1)||!step.params||typeof step.params!=='object'||Array.isArray(step.params))throw new Error('Invalid operation or version');
     if(step.pendingInputs!==undefined&&typeof step.pendingInputs!=='boolean')throw new Error('Invalid Component input state');
     if(isFaceSketchOperation(step.operation)&&step.sketch!==undefined&&!validateFaceSketch(step,inputs,finite))throw new Error(`Invalid face sketch for ${step.id}`)
+    const workplanePolyline=step.operation==='face-polyline'&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
     if(step.group!==undefined&&(typeof step.group!=='string'||!step.group.trim()||step.group.length>80))throw new Error('Invalid Component group');
     if(step.label!==undefined&&(typeof step.label!=='string'||!step.label.trim()||step.label.length>120))throw new Error('Invalid Component name');
     if(Object.keys(step.params).some(key=>!Object.hasOwn(spec.params,key)))throw new Error(`Unknown parameter in ${step.id}`);
     if(spec.accepts==='branches'){
       if(!Array.isArray(step.sources)||!step.pendingInputs&&step.sources.length<2||step.sources.length>8||new Set(step.sources).size!==step.sources.length||step.sources.some(id=>results.get(id)!=='paths'))throw new Error('Merge needs prior path branches');
-    }else if(spec.accepts&&!(step.pendingInputs&&step.source==null)&&(!acceptsGeometryType(spec.accepts,results.get(step.source))))throw new Error(`Invalid upstream input for ${step.id}`);
+    }else if(spec.accepts&&!workplanePolyline&&!(step.pendingInputs&&step.source==null)&&(!acceptsGeometryType(spec.accepts,results.get(step.source))))throw new Error(`Invalid upstream input for ${step.id}`);
     for(const[key,type]of Object.entries(spec.params)){
       const value=step.params[key];
       if(type==='curves'){
@@ -191,7 +193,6 @@ export function pipelineLayerHeight(definition,outputId){
 export function newInput(type,existing){
   const id=uniqueId(type,existing.map(input=>input.id));
   const base={id,name:type==='list'?'Number list':type[0].toUpperCase()+type.slice(1),group:type==='number'||type==='list'?'Parameters':'Geometry',type,visible:true};
-  if(type==='curve')return{...base,curve:{type:'control',closed:true,points:[[12,0],[0,12],[-12,0],[0,-12]]}};
   if(type==='surface')return{...base,name:'STEP Input',filename:'',meshes:[]};
   if(type==='point')return{...base,value:[0,0,0]};
   if(type==='list')return{...base,value:[0,1,2]};
@@ -207,7 +208,7 @@ export function appendComponent(definition,operation,{detached=false}={}){
   if(spec.accepts==='branches'){const candidates=[d.output,...d.steps.map(s=>s.id).reverse()].filter((id,i,a)=>a.indexOf(id)===i&&type(id)==='paths');if(candidates.length<2)throw new Error('Merge needs two existing Toolpath outputs');step.sources=candidates.slice(0,2)}
   else if(spec.accepts){const accepts=type=>acceptsGeometryType(spec.accepts,type);const upstream=accepts(type(d.output))?d.output:[...d.steps].reverse().find(s=>accepts(type(s.id)))?.id||d.inputs.filter(input=>['curve','surface'].includes(input.type)).map(input=>`input:${input.id}`).find(id=>accepts(type(id)));if(!upstream)throw new Error('Connect compatible geometry first');step.source=upstream}
   else if(operation==='sections'){const curve=d.inputs.find(i=>i.type==='curve'&&i.curve.closed);if(!curve)throw new Error('Sections needs a closed curve input');step.params.curves=[curve.id]}
-  for(const[key,type]of Object.entries(spec.params))if(type==='curves'&&!step.params[key].length){const closed=spec.curveSelection==='closed',candidates=d.inputs.filter(input=>input.type==='curve'&&(!closed||input.curve.closed));if(operation==='curve-boolean'&&key==='b'){const next=candidates.find(input=>input.id!==step.params.a?.[0]);if(next)step.params[key]=[next.id]}else if(candidates[0])step.params[key]=[candidates[0].id];else if((spec.minCurves?.[key]??1)>0)throw new Error(`${spec.label} needs a curve input`)}
+  for(const[key,type]of Object.entries(spec.params))if(type==='curves'&&!step.params[key].length){const closed=spec.curveSelection==='closed',candidates=[...d.inputs.filter(input=>input.type==='curve'&&(!closed||input.curve.closed)).map(input=>input.id),...d.steps.filter(source=>['curve','contours'].includes(operationSpec(d,source)?.returns)).map(source=>`step:${source.id}`)];if(operation==='curve-boolean'&&key==='b'){const next=candidates.find(id=>id!==step.params.a?.[0]);if(next)step.params[key]=[next]}else if(candidates[0])step.params[key]=[candidates[0]];else if((spec.minCurves?.[key]??1)>0)throw new Error(`${spec.label} needs Curve geometry`)}
   const terminal=d.steps.find(s=>s.id===d.output&&s.operation==='to-toolpath');if(terminal&&spec.accepts&&acceptsGeometryType(spec.accepts,'layers'))step.source=terminal.source;d.steps.push(step);if(terminal&&operationSpec(d,step).returns==='layers'){d.steps=d.steps.filter(s=>s!==terminal);terminal.source=step.id;d.steps.push(terminal)}else if(['curve','paths','layers'].includes(operationSpec(d,step).returns)||(step.source===d.output&&operationSpec(d,step).returns==='contours')||(d.output===null&&operationSpec(d,step).returns==='contours'))d.output=step.id;return validatePipeline(d);
 }
 export function detachComponent(raw,id){
@@ -238,8 +239,9 @@ export function executePipeline(raw,{sectionPoints,validateSection,sliceBrep,run
   const warnings=[];let intermediatePoints=0;
   for(const step of definition.steps){
     const inputSpec=operationSpec(definition,step),curveRefs=curveInputReferences(step,inputSpec);
+    const workplanePolyline=step.operation==='face-polyline'&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
     const unavailable=id=>!results.has(id.startsWith('step:')?id.slice(5):id.startsWith('input:')?id:inputs.has(id)?`input:${id}`:id);
-    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&(!step.sketch||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
+    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&!workplanePolyline&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&(!step.sketch||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
     const p=Object.fromEntries(Object.entries(step.params).map(([key,value])=>[key,resolve(value)]));let result;
     let source=step.source?results.get(step.source):null;
     if(['twist-scale','radial-wave','shells','bottom','assign-tool','build-toolpath','to-toolpath'].includes(step.operation)&&source)source=source.map(path=>({...path,points:path.points.map(point=>point.length===2?[...point,0]:[...point])}));
