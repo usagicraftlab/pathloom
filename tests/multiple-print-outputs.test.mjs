@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_DEFINITION,generateCad,validateDefinition} from '../cad-kernel.js';
-import {geometryDefinition,addPrintOutput,updatePrintOutput,removePrintOutput,printOutputNodes,stageDefinition,pipelineLayerHeight} from '../cad-pipeline.js';
+import {addPrintOutput,updatePrintOutput,removePrintOutput,printOutputNodes,stageDefinition,pipelineLayerHeight} from '../cad-pipeline.js';
 import {connectGeometry,geometryEdges,disconnectGeometry,removeGraphNodes} from '../cad-graph.js';
 import {createDesignEnvelope} from '../cad-ai-context.js';
 import {validateProject,compactProjectGenerators} from '../pathloom-project.js';
-const base=()=>{const d=geometryDefinition(DEFAULT_DEFINITION);d.inputs.find(i=>i.id==='height').value=1.2;return d};
+import {cadLinkedGeometryDefinition} from './helpers/cad-linked-curves.mjs';
+const base=()=>{const d=cadLinkedGeometryDefinition(DEFAULT_DEFINITION);d.inputs.find(i=>i.id==='height').value=1.2;return d};
 test('multiple Print outputs independently name, wire and assign tools/intro to shared geometry',()=>{
  let d=addPrintOutput(base()),second=printOutputNodes(d)[1];
  d=updatePrintOutput(d,'$output',{name:'Vase'});d=updatePrintOutput(d,second.nodeId,{name:'Base',intro:{enabled:true,length:10,gap:3,angle:90}});
