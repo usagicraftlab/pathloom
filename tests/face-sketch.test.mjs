@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_SKETCH_PLANES,constrainFacePoint,executeFacePolyline,matchFaceIndex,remapFaceSketches,validateFaceSketch} from '../face-sketch.js';
+import {DEFAULT_SKETCH_PLANES,constrainFacePoint,executeFacePolyline,executeFaceSketch,matchFaceIndex,remapFaceSketches,validateFaceSketch} from '../face-sketch.js';
 import {geometryDefinition,appendComponent,validatePipeline} from '../cad-pipeline.js';
 import {DEFAULT_DEFINITION,generateCad} from '../cad-kernel.js';
 import {connectGeometry,OUTPUT_NODE} from '../cad-graph.js';
@@ -39,6 +39,36 @@ test('Polyline can be drawn on the default planes without a STEP input',()=>{
     assert.deepEqual(generateCad(definition,{geometryOnly:true}).paths[0].points,points);
   }
   assert.deepEqual(Object.keys(DEFAULT_SKETCH_PLANES),['XY','YZ','XZ']);
+});
+
+test('Spline workplane sketches validate known planes and reject unknown planes',()=>{
+  const step={operation:'face-spline',source:null,sketch:{plane:'XY',points:[[0,0],[4,6],[8,0]]}};
+  assert.equal(validateFaceSketch(step,new Map()),true);
+  step.sketch.plane='AB';
+  assert.equal(validateFaceSketch(step,new Map()),false);
+});
+
+test('Spline can be sampled on a default plane without a STEP input',()=>{
+  const controlPoints=[[0,0],[4,6],[8,0]];
+  const step={operation:'face-spline',source:null,sketch:{plane:'XY',points:controlPoints}};
+  const [curve]=executeFaceSketch(null,step,{samples:12});
+  assert.equal(curve.plane,'XY');
+  assert.equal(curve.controlPoints,controlPoints.length);
+  assert.equal(Object.hasOwn(curve,'faceIndex'),false);
+  assert.equal(Object.hasOwn(curve,'inputId'),false);
+  assert.ok(curve.points.length>controlPoints.length);
+  assert.ok(curve.points.every(point=>Math.abs(point[2])<1e-12));
+});
+
+test('pipeline generates a workplane Spline without waiting for a source',()=>{
+  let definition=appendComponent(geometryDefinition(DEFAULT_DEFINITION),'face-spline',{detached:true});
+  const step=definition.steps.at(-1);step.sketch={plane:'XY',points:[[0,0],[4,6],[8,0]]};delete step.pendingInputs;
+  definition=connectGeometry(validatePipeline(definition),step.id,OUTPUT_NODE);
+  const generated=generateCad(definition,{geometryOnly:true});
+  assert.equal(generated.warnings.some(warning=>warning.startsWith('Spline: waiting for inputs')),false);
+  assert.equal(generated.paths[0].plane,'XY');
+  assert.equal(generated.paths[0].controlPoints,3);
+  assert.ok(generated.paths[0].points.every(point=>Math.abs(point[2])<1e-12));
 });
 
 test('face-bound spline sketches remap with their STEP face',()=>{

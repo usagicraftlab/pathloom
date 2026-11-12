@@ -19,7 +19,7 @@ export const FACE_POLYLINE_SPEC={
 };
 export const FACE_SPLINE_SPEC={
   label:'Spline',group:'Curve',
-  description:'Pick a planar STEP face, then place spline control points on that face.',
+  description:'Choose XY, YZ, XZ or a planar STEP face, then place spline control points on that plane.',
   accepts:'surface',returns:'curve',params:{closed:'boolean',constraint:'number',tension:'number',samples:'number'},
   defaults:{closed:false,constraint:0,tension:0,samples:96},
   choices:{constraint:[{value:0,label:'Free'},{value:1,label:'Horizontal'},{value:2,label:'Vertical'}]},
@@ -93,15 +93,15 @@ function sampleSpline(points,{closed=false,tension=0,samples=96}={}){
 
 export function executeFaceSketch(source,step,params={}){
   if(step.operation==='face-polyline')return executeFacePolyline(source,step.sketch,params.closed);
-  const plane=surfaceFacePlane(source,step.sketch?.faceIndex);
-  if(!plane)throw new Error('Spline needs a valid planar STEP face');
+  const plane=sketchPlane(step.sketch,source);
+  if(!plane)throw new Error('Spline needs a valid sketch plane');
   const points=sampleSpline(step.sketch.points,params).map(point=>faceUvToPoint(point,plane));
-  return[{points,faceIndex:step.sketch.faceIndex,inputId:step.sketch.inputId,controlPoints:step.sketch.points.length}];
+  return[{points,...(step.sketch.plane?{plane:step.sketch.plane}:{faceIndex:step.sketch.faceIndex,inputId:step.sketch.inputId}),controlPoints:step.sketch.points.length}];
 }
 
 export function validateFaceSketch(step,inputs,finite=Number.isFinite){
   const sketch=step.sketch;
-  if(sketch?.plane!==undefined)return step.operation==='face-polyline'&&
+  if(sketch?.plane!==undefined)return isFaceSketchOperation(step.operation)&&
     Object.hasOwn(DEFAULT_SKETCH_PLANES,sketch.plane)&&step.source==null&&
     Array.isArray(sketch.points)&&sketch.points.length<=256&&
     sketch.points.every(point=>Array.isArray(point)&&point.length===2&&point.every(value=>finite(value)&&Math.abs(value)<=10000));

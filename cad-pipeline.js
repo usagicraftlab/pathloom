@@ -157,13 +157,13 @@ export function validatePipeline(raw){
     if(!idValid(step.id)||results.has(step.id)||!spec||step.version!==(spec.code!==undefined?spec.version:1)||!step.params||typeof step.params!=='object'||Array.isArray(step.params))throw new Error('Invalid operation or version');
     if(step.pendingInputs!==undefined&&typeof step.pendingInputs!=='boolean')throw new Error('Invalid Component input state');
     if(isFaceSketchOperation(step.operation)&&step.sketch!==undefined&&!validateFaceSketch(step,inputs,finite))throw new Error(`Invalid face sketch for ${step.id}`)
-    const workplanePolyline=step.operation==='face-polyline'&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
+    const workplaneSketch=isFaceSketchOperation(step.operation)&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
     if(step.group!==undefined&&(typeof step.group!=='string'||!step.group.trim()||step.group.length>80))throw new Error('Invalid Component group');
     if(step.label!==undefined&&(typeof step.label!=='string'||!step.label.trim()||step.label.length>120))throw new Error('Invalid Component name');
     if(Object.keys(step.params).some(key=>!Object.hasOwn(spec.params,key)))throw new Error(`Unknown parameter in ${step.id}`);
     if(spec.accepts==='branches'){
       if(!Array.isArray(step.sources)||!step.pendingInputs&&step.sources.length<2||step.sources.length>8||new Set(step.sources).size!==step.sources.length||step.sources.some(id=>results.get(id)!=='paths'))throw new Error('Merge needs prior path branches');
-    }else if(spec.accepts&&!workplanePolyline&&!(step.pendingInputs&&step.source==null)&&(!acceptsGeometryType(spec.accepts,results.get(step.source))))throw new Error(`Invalid upstream input for ${step.id}`);
+    }else if(spec.accepts&&!workplaneSketch&&!(step.pendingInputs&&step.source==null)&&(!acceptsGeometryType(spec.accepts,results.get(step.source))))throw new Error(`Invalid upstream input for ${step.id}`);
     for(const[key,type]of Object.entries(spec.params)){
       const value=step.params[key];
       if(type==='curves'){
@@ -239,9 +239,9 @@ export function executePipeline(raw,{sectionPoints,validateSection,sliceBrep,run
   const warnings=[];let intermediatePoints=0;
   for(const step of definition.steps){
     const inputSpec=operationSpec(definition,step),curveRefs=curveInputReferences(step,inputSpec);
-    const workplanePolyline=step.operation==='face-polyline'&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
+    const workplaneSketch=isFaceSketchOperation(step.operation)&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
     const unavailable=id=>!results.has(id.startsWith('step:')?id.slice(5):id.startsWith('input:')?id:inputs.has(id)?`input:${id}`:id);
-    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&!workplanePolyline&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&(!step.sketch||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
+    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&!workplaneSketch&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&(!step.sketch||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
     const p=Object.fromEntries(Object.entries(step.params).map(([key,value])=>[key,resolve(value)]));let result;
     let source=step.source?results.get(step.source):null;
     if(['twist-scale','radial-wave','shells','bottom','assign-tool','build-toolpath','to-toolpath'].includes(step.operation)&&source)source=source.map(path=>({...path,points:path.points.map(point=>point.length===2?[...point,0]:[...point])}));
