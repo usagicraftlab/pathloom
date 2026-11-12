@@ -113,7 +113,7 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
       const hit=new THREE.Vector3(),plane=new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...normal),new THREE.Vector3(...origin));
       if(!ray.ray.intersectPlane(plane,hit)){status('選択した平面に点を置けません。');return true}
       const angle=-rotation,x=hit.x-placement.x,y=hit.y-placement.y,local=[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle),hit.z];
-      try{const uv=facePointToUv(local,frame),points=inputUi.faceSketch(mode.stepId).points,step=definition().steps.find(item=>item.id===mode.stepId);if(step?.operation==='face-polyline'&&points.length>=3&&Math.hypot(uv[0]-points[0][0],uv[1]-points[0][1])<=FACE_SKETCH_TUNING.autoCloseDistance){inputUi.closeFaceSketch(mode.stepId);mode=null;status('閉じたPolylineとして終了しました')}else if(inputUi.appendFaceSketchPoint(mode.stepId,uv))status(`${inputUi.faceSketch(mode.stepId).points.length}点 · 続けてクリック、左ダブルクリックで終了`)}catch(error){status(error.message,'error')}
+      try{const uv=facePointToUv(local,frame),points=inputUi.faceSketch(mode.stepId).points,step=definition().steps.find(item=>item.id===mode.stepId);if(isFaceSketchOperation(step?.operation)&&points.length>=3&&Math.hypot(uv[0]-points[0][0],uv[1]-points[0][1])<=FACE_SKETCH_TUNING.autoCloseDistance){inputUi.closeFaceSketch(mode.stepId);mode=null;const label=step.operation==='face-spline'?'Spline':'Polyline';status(`閉じた${label}として終了しました`)}else if(inputUi.appendFaceSketchPoint(mode.stepId,uv))status(`${inputUi.faceSketch(mode.stepId).points.length}点 · 続けてクリック、左ダブルクリックで終了`)}catch(error){status(error.message,'error')}
       redraw();return true;
     },
     handleHit(hit,event,pick){
@@ -147,7 +147,7 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
           if(event){const now=currentClickTime=Date.now();if(isDoubleClick(event)){mode=null;status('');redraw();return true}lastClickTime=now;lastClickPosition={x:event.clientX,y:event.clientY}}
           if(data.inputId!==sketch?.inputId||faceIndex!==sketch.faceIndex){status('選択した面の上に点を置いてください。');return true}
           const input=definition().inputs.find(item=>item.id===sketch.inputId),plane=sketchPlane(sketch,surfaceFromInput(input)),local=hit.object.worldToLocal(hit.point.clone());
-          if(plane){const uv=facePointToUv([local.x,local.y,local.z],plane),points=sketch.points,step=definition().steps.find(item=>item.id===mode.stepId);if(step?.operation==='face-polyline'&&points.length>=3&&Math.hypot(uv[0]-points[0][0],uv[1]-points[0][1])<=FACE_SKETCH_TUNING.autoCloseDistance){inputUi.closeFaceSketch(mode.stepId);mode=null;status('閉じたPolylineとして終了しました')}else if(inputUi.appendFaceSketchPoint(mode.stepId,uv))status(`${inputUi.faceSketch(mode.stepId).points.length}点 · 続けてクリック、左ダブルクリックで終了`)}
+          if(plane){const uv=facePointToUv([local.x,local.y,local.z],plane),points=sketch.points,step=definition().steps.find(item=>item.id===mode.stepId);if(isFaceSketchOperation(step?.operation)&&points.length>=3&&Math.hypot(uv[0]-points[0][0],uv[1]-points[0][1])<=FACE_SKETCH_TUNING.autoCloseDistance){inputUi.closeFaceSketch(mode.stepId);mode=null;const label=step.operation==='face-spline'?'Spline':'Polyline';status(`閉じた${label}として終了しました`)}else if(inputUi.appendFaceSketchPoint(mode.stepId,uv))status(`${inputUi.faceSketch(mode.stepId).points.length}点 · 続けてクリック、左ダブルクリックで終了`)}
         }
         redraw();
       }catch(error){status(error.message,'error')}

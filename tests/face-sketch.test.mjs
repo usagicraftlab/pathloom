@@ -60,6 +60,13 @@ test('Spline can be sampled on a default plane without a STEP input',()=>{
   assert.ok(curve.points.every(point=>Math.abs(point[2])<1e-12));
 });
 
+test('closed workplane Spline samples to a closed curve',()=>{
+  const step={operation:'face-spline',source:null,params:{closed:true},sketch:{plane:'XY',points:[[0,0],[4,6],[8,0]]}};
+  const [curve]=executeFaceSketch(null,step,{samples:12,closed:step.params.closed});
+  assert.equal(step.params.closed,true);
+  assert.deepEqual(curve.points[0],curve.points.at(-1));
+});
+
 test('pipeline generates a workplane Spline without waiting for a source',()=>{
   let definition=appendComponent(geometryDefinition(DEFAULT_DEFINITION),'face-spline',{detached:true});
   const step=definition.steps.at(-1);step.sketch={plane:'XY',points:[[0,0],[4,6],[8,0]]};delete step.pendingInputs;
