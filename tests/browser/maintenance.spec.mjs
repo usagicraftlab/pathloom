@@ -66,15 +66,17 @@ test('canvas prompt visibly creates a detached component at the requested positi
   expect(errors).toEqual([]);
 });
 
-test('blank-canvas left click stays idle and double-click Create new component opens the prompt',async({page})=>{
+test('blank-canvas left click stays idle and double-click Create new component expands the prompt inline',async({page})=>{
   await start(page);const viewport=page.locator('.node-viewport'),bounds=await viewport.boundingBox();
   await page.mouse.click(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
   const card=page.locator('.ai-component-card');await expect(card).toBeHidden();
   await page.mouse.click(bounds.x+bounds.width-12,bounds.y+bounds.height-12,{button:'right'});
   await expect(page.getByRole('searchbox',{name:'Search components'})).toBeHidden();
   await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
-  await page.getByRole('button',{name:'Create new component',exact:true}).click();await expect(card).toBeVisible();
-  const rect=await card.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(bounds.x);expect(rect.x+rect.width).toBeLessThanOrEqual(bounds.x+bounds.width+1);expect(rect.y+rect.height).toBeLessThanOrEqual(bounds.y+bounds.height+1);
+  let create=page.getByRole('button',{name:'Create new component',exact:true});await create.click();await expect(card).toBeVisible();await expect(create).toHaveAttribute('aria-expanded','true');await expect(page.locator('.add-node-menu .add-node-ai-host > .ai-component-card')).toBeVisible();
+  await create.click();await expect(card).toBeHidden();await expect(create).toHaveAttribute('aria-expanded','false');
+  await create.click();await card.getByRole('textbox').press('Escape');await expect(page.getByRole('searchbox',{name:'Search components'})).toBeHidden();
+  await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);create=page.getByRole('button',{name:'Create new component',exact:true});await create.click();
   await card.getByRole('textbox').fill('canvasから直接生成');await card.getByRole('textbox').press('Control+Enter');await expect(card).toHaveAttribute('data-phase','done');
   await expect(page.locator('#cadChatForm')).toHaveCount(0);
 });

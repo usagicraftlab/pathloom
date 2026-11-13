@@ -20,7 +20,7 @@ const PORT_VISUALS={
 };
 const portVisual=type=>PORT_VISUALS[type]||PORT_VISUALS.Geometry;
 export function initNodeEditor(host,api){
-  const toolbar=document.createElement('div');toolbar.className='node-toolbar';const fitButton=button('⌖','Fit nodes'),arrange=button('↕','Arrange nodes'),hint=document.createElement('span');hint.textContent='';const aiButton=button('✦','New AI Component'),aiSettings=button('⚙','AI settings');aiButton.addEventListener('click',()=>aiCard.open());aiSettings.addEventListener('click',()=>document.dispatchEvent(new Event('pathloom:ai-settings')));toolbar.append(fitButton,arrange,aiButton,aiSettings,hint);const geometryVisibility=document.querySelector('.geometry-visibility');if(geometryVisibility)toolbar.append(geometryVisibility);
+  const toolbar=document.createElement('div');toolbar.className='node-toolbar';const fitButton=button('⌖','Fit nodes'),arrange=button('↕','Arrange nodes'),hint=document.createElement('span');hint.textContent='';toolbar.append(fitButton,arrange,hint);const geometryVisibility=document.querySelector('.geometry-visibility');if(geometryVisibility)toolbar.append(geometryVisibility);
   const viewport=document.createElement('div');viewport.className='node-viewport';viewport.tabIndex=0;viewport.setAttribute('aria-label','Processing node graph');
   const world=document.createElement('div');world.className='node-world';const wires=svg('svg');wires.classList.add('node-wires');world.append(wires);viewport.append(world);host.replaceChildren(toolbar,viewport);
   let nodes=new Map(),definition=null,view={x:20,y:20,zoom:1},positions={},gesture=null,connecting=null,mouse=null,selectedEdge=null,frame=null,suppressClick=false,deferredLayout=null,selection=new Set(),cadBindingHighlights=[];

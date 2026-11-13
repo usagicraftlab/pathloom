@@ -137,5 +137,5 @@ export function initCadChat(api){
   document.addEventListener('pathloom:ai-command-submit',event=>void submitCommand(event.detail));
   document.addEventListener('pathloom:ai-cancel',event=>{if(!event.detail?.ticket||event.detail.ticket===activeTicket)cancel()});
   function compose(options){if(busy)return;emit('pathloom:ai-compose',options)}
-  return {newComponent:position=>compose({position}),editStep:id=>{const step=api.definition().steps.find(s=>s.id===id);if(step)compose({targetId:id,label:step.label||operationSpec(api.definition(),step).label})},refresh,discard(){},cancel,submit,snapshot:()=>messages.map(message=>({...message})),restore(input){cancel();messages=Array.isArray(input)?input.filter(m=>['user','assistant'].includes(m?.role)&&typeof m.text==='string').slice(-30).map(m=>({role:m.role,text:m.text.slice(0,12000)})):[]}};
+  return {newComponent:(position,host)=>compose({position,host}),editStep:id=>{const step=api.definition().steps.find(s=>s.id===id);if(step)compose({targetId:id,label:step.label||operationSpec(api.definition(),step).label})},refresh,discard(){},cancel,submit,snapshot:()=>messages.map(message=>({...message})),restore(input){cancel();messages=Array.isArray(input)?input.filter(m=>['user','assistant'].includes(m?.role)&&typeof m.text==='string').slice(-30).map(m=>({role:m.role,text:m.text.slice(0,12000)})):[]}};
 }

@@ -343,7 +343,7 @@ export function createViewAdapter(preview, { pick = () => {} } = {}) {
       previewGroup.visible = group.visible;
       if (inspectionGroup) inspectionGroup.visible = document.body.dataset.workspaceMode === "model";
       originGroup.visible = group.visible;
-      cadGridGroup.visible = group.visible;
+      cadGridGroup.visible = document.body.dataset.workspaceMode === "model";
       if (moveGhost) moveGhost.visible = group.visible;
       const visible = stageEntities(doc, stageFeatureId);
       const visibleStage = stageFeatureId == null;

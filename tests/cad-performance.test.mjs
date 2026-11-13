@@ -123,6 +123,13 @@ test("027 move outline, running translucency, grid fading and orbit target recov
   try {
     const doc = model(1), original = structuredClone(doc.entities[0]);
     adapter.update(doc);
+    const grid = scene.children.find((child)=>child.name==="CAD z=0 millimetre grid");
+    assert.equal(grid.visible,true);
+    document.body.dataset.workspaceMode="generate";
+    adapter.update(doc);
+    assert.equal(grid.visible,false);
+    document.body.dataset.workspaceMode="model";
+    adapter.update(doc);
     const nearOpacity = adapter.displayState().gridMinorOpacity;
     assert.ok(nearOpacity > 0);
     camera.zoom = 0.05;
@@ -151,7 +158,6 @@ test("027 move outline, running translucency, grid fading and orbit target recov
     assert.deepEqual(doc.entities[0],original);
     camera.zoom = 1e-8;
     adapter.updateGrid(1);
-    const grid = scene.children.find((child)=>child.name==="CAD z=0 millimetre grid");
     assert.ok(grid.children.every((child)=>!child.geometry.attributes.position || child.geometry.attributes.position.count<5000));
   } finally { adapter.dispose(); restoreDocument(); }
 });

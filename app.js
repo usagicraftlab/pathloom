@@ -245,14 +245,15 @@ function updateCurveEndpoints(){
   if(!scene||!THREE)return;
   if(curveEndpointGroup){scene.remove(curveEndpointGroup);curveEndpointGroup.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});curveEndpointGroup=null}
   if(!$('#showCurveEndpoints').checked)return;
-  const starts=[],ends=[],arrows=[],layer=Number($('#layerSlider').value),all=previewInstance==='ALL';
+  const starts=[],ends=[],shafts=[],arrowheads=[],layer=Number($('#layerSlider').value),all=previewInstance==='ALL';
   for(const[id,data]of instanceState){if(!all&&id!==previewInstance)continue;const source=sourceState.get(data.source);if(!source||source.generationError)continue;let remaining=Number($('#pathSlider').value);
-    for(const path of source.paths){if(!all&&path.layer!==layer)continue;const count=all?path.points.length:Math.max(0,Math.min(remaining,path.points.length));if(!all)remaining-=count;if(!count)continue;const points=transformedPoints(path,data);starts.push(...points[0]);if(count===points.length)ends.push(...points.at(-1));if(count<2)continue;const vector=curveDirection(points);if(!vector)continue;const origin=new THREE.Vector3(...vector.start),direction=new THREE.Vector3(...vector.direction),tip=origin.clone().addScaledVector(direction,vector.length),side=new THREE.Vector3().crossVectors(direction,Math.abs(direction.z)<.9?new THREE.Vector3(0,0,1):new THREE.Vector3(1,0,0)).normalize(),head=Math.min(1.5,vector.length*.35),base=tip.clone().addScaledVector(direction,-head);arrows.push(...origin,...tip,...tip,...base.clone().addScaledVector(side,head*.5),...tip,...base.clone().addScaledVector(side,-head*.5));}
+    for(const path of source.paths){if(!all&&path.layer!==layer)continue;const count=all?path.points.length:Math.max(0,Math.min(remaining,path.points.length));if(!all)remaining-=count;if(!count)continue;const points=transformedPoints(path,data);starts.push(...points[0]);if(count===points.length)ends.push(...points.at(-1));if(count<2)continue;const vector=curveDirection(points);if(!vector)continue;const origin=new THREE.Vector3(...vector.start),direction=new THREE.Vector3(...vector.direction),tip=origin.clone().addScaledVector(direction,vector.length),head=Math.min(1.5,vector.length*.35),base=tip.clone().addScaledVector(direction,-head);shafts.push(...origin,...base);arrowheads.push({tip,direction,head});}
   }
   if(!endpointTexture){const canvas=document.createElement('canvas');canvas.width=canvas.height=32;const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.beginPath();ctx.arc(16,16,15,0,Math.PI*2);ctx.fill();endpointTexture=new THREE.CanvasTexture(canvas)}
   curveEndpointGroup=new THREE.Group();curveEndpointGroup.name='Curve endpoints';
   for(const[positions,color,size,name]of [[starts,0x237bff,10,'Curve starts'],[ends,0xf04444,6,'Curve ends']]){const points=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(positions,3)),new THREE.PointsMaterial({color,size,toneMapped:false,map:endpointTexture,transparent:true,alphaTest:.1,sizeAttenuation:false,depthTest:false,depthWrite:false}));points.name=name;points.renderOrder=20;curveEndpointGroup.add(points)}
-  const line=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(arrows,3)),new THREE.LineBasicMaterial({color:0x237bff,toneMapped:false,depthTest:false,depthWrite:false}));line.name='Curve start directions';line.renderOrder=19;curveEndpointGroup.add(line);scene.add(curveEndpointGroup);
+  const line=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(shafts,3)),new THREE.LineBasicMaterial({color:0x237bff,toneMapped:false,depthTest:false,depthWrite:false}));line.name='Curve start directions';line.renderOrder=19;curveEndpointGroup.add(line);
+  for(const{tip,direction,head}of arrowheads){const cone=new THREE.Mesh(new THREE.ConeGeometry(head*.6,head,12),new THREE.MeshBasicMaterial({color:0x237bff,toneMapped:false,depthTest:false,depthWrite:false}));cone.position.copy(tip).addScaledVector(direction,-head*.5);cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction);cone.name='Curve direction arrowhead';cone.renderOrder=19;curveEndpointGroup.add(cone)}scene.add(curveEndpointGroup);
 }
 function updatePrintOrderMarkers(){
   const layoutIsland=$('#layoutIsland'),active=layoutIsland&&!layoutIsland.classList.contains('collapsed')&&!layoutIsland.classList.contains('disabled')&&$('#showPrintOrder').checked;const host=$('#printOrderMarkers');host.innerHTML='';if(!active||!THREE||!camera)return;
@@ -554,8 +555,14 @@ function restoreHomeView(){
   camera.position.copy(controls.target).add(new THREE.Vector3(180,-320,324).normalize().multiplyScalar(distance));
   camera.up.set(0,0,1);camera.lookAt(controls.target);axisView=null;axisDirection=null;requestPreviewRender();document.dispatchEvent(new Event('pathloom:camera-changed'));
 }
-function updateViewCube(){
-  document.querySelectorAll('.axis-orbit [data-view]').forEach(button=>button.setAttribute('aria-pressed',String(axisView===button.dataset.view)));
+function updateAxisWidget(){
+  const directions={right:[1,0,0],left:[-1,0,0],back:[0,1,0],front:[0,-1,0],top:[0,0,1],bottom:[0,0,-1]},inverse=camera.quaternion.clone().invert(),center=53,radius=45;
+  for(const button of document.querySelectorAll('.axis-orbit [data-view]')){
+    button.setAttribute('aria-pressed',String(axisView===button.dataset.view));
+    const direction=directions[button.dataset.view];if(!direction)continue;
+    const viewDirection=new THREE.Vector3(...direction).applyQuaternion(inverse);
+    button.style.left=`${center+viewDirection.x*radius}px`;button.style.top=`${center-viewDirection.y*radius}px`;button.style.zIndex=String(3+Math.round(viewDirection.z*2));
+  }
 }
 function setAxisView(name){
   if(!THREE||!camera||!controls)return;const directions={top:[0,0,1],bottom:[0,0,-1],front:[0,-1,0],back:[0,1,0],left:[-1,0,0],right:[1,0,0]};const direction=directions[name];if(!direction)return;const distance=camera.position.distanceTo(controls.target),height=camera.isOrthographicCamera?(camera.top-camera.bottom)/camera.zoom:2*distance*Math.tan(Math.PI/10),aspect=viewport.clientWidth/viewport.clientHeight;
@@ -567,7 +574,7 @@ canvas.addEventListener('pointermove',event=>{if(axisRotationStart&&axisView&&Ma
 canvas.addEventListener('pointerup',()=>{axisRotationStart=null},true);canvas.addEventListener('pointercancel',()=>{axisRotationStart=null},true);
 document.querySelector('.axis-orbit').addEventListener('click',event=>{const target=event.target.closest('[data-view]');if(!target)return;if(target.dataset.view==='home')restoreHomeView();else setAxisView(target.dataset.view)});
 function resize(){if(!renderer)return;const w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h,false);toolpathGroup?.traverse(child=>child.material?.uniforms?.resolution?.value.set(w,h));if(camera.isOrthographicCamera){const half=(camera.top-camera.bottom)/2;camera.left=-half*w/h;camera.right=half*w/h}else camera.aspect=w/h;camera.updateProjectionMatrix();requestPreviewRender()}
-new ResizeObserver(resize).observe(viewport);function animate(){previewFrame=null;if(!camera||!renderer)return;if(!camera.isOrthographicCamera)controls.update();const plate=buildVolumeGroup?.children.find(node=>node.userData.buildPlate);if(plate&&plate.visible!==(camera.position.z>=0)){plate.visible=camera.position.z>=0;requestPreviewRender()}if(previewDirty){renderer.render(scene,camera);updatePrintOrderMarkers();updateViewCube();previewDirty=false}}
+new ResizeObserver(resize).observe(viewport);function animate(){previewFrame=null;if(!camera||!renderer)return;if(!camera.isOrthographicCamera)controls.update();const plate=buildVolumeGroup?.children.find(node=>node.userData.buildPlate);if(plate&&plate.visible!==(camera.position.z>=0)){plate.visible=camera.position.z>=0;requestPreviewRender()}if(previewDirty){renderer.render(scene,camera);updatePrintOrderMarkers();updateAxisWidget();previewDirty=false}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestPreviewRender()});
 canvas.addEventListener('webglcontextrestored',requestPreviewRender);
 document.querySelectorAll('.island-header').forEach(header=>header.addEventListener('click',()=>{if(header.disabled)return;const island=header.closest('.sidebar-island'),collapsed=island.classList.toggle('collapsed');header.setAttribute('aria-expanded',String(!collapsed));if(island.id==='layoutIsland'&&!collapsed)showAllObjects();else updatePrintOrderMarkers()}));
