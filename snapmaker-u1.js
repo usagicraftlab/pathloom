@@ -2,6 +2,8 @@
 export const U1 = 'Snapmaker U1';
 const bedTypes = ['Textured PEI Plate', 'High Temp Plate', 'Graphic Effect Plate', 'Smooth PEI Plate'];
 export const u1Defaults = {
+  secondsPerToolChange: 20, // Preheated head exchange, including pre-extrusion.
+  address: '192.168.11.55', port: 7125,
   nozzleTemperatures: [220, 220, 220, 220], bedTemperature: 65,
   chamberMode: 2, standbyTemperature: 70, bedType: bedTypes[0],
 };
@@ -14,7 +16,11 @@ export function validateU1Settings(settings) {
       ![settings.bedTemperature, settings.standbyTemperature].every(t => Number.isFinite(t) && t >= 0)) {
     throw new Error('Check Snapmaker U1 temperatures and chamber mode');
   }
-  return settings;
+  const {secondsPerToolChange = u1Defaults.secondsPerToolChange} = settings;
+  if (!Number.isFinite(secondsPerToolChange) || secondsPerToolChange < 0) {
+    throw new Error('Check Snapmaker U1 tool change time');
+  }
+  return {...settings, secondsPerToolChange};
 }
 
 export const u1Templates = {
@@ -174,4 +180,29 @@ export function u1PreheatCommands(instances, settings) {
 export function u1LayerCommands(total, current) {
   return [';BEFORE_LAYER_CHANGE', 'G92 E0', ';AFTER_LAYER_CHANGE',
     `SET_PRINT_STATS_INFO TOTAL_LAYER=${total} CURRENT_LAYER=${current}`];
+}
+
+// The desktop transport performs HTTP outside the webview (no LAN CORS setup).
+export async function sendU1Job(job, post, report) {
+  const {address, port, filename, content, tools} = job;
+  const request = (path, fields) => post({address, port, path, fields});
+  let stage = 'アップロード';
+  try {
+    const upload = await request('/server/files/upload', {file:content, filename, root:'gcodes', print:'false'});
+    const uploadedName = upload?.item?.path;
+    if (!uploadedName) throw new Error('アップロード名を取得できませんでした');
+    stage = 'ツール設定';
+    for (const tool of tools) {
+      await request('/printer/gcode/script', {script:`SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=${tool} MAP_EXTRUDER=${tool}`});
+    }
+    await request('/printer/gcode/script', {script:`SET_PRINT_USED_EXTRUDERS EXTRUDERS=${tools.join(',')}`});
+    stage = '印刷開始';
+    await request('/printer/print/start', {filename:uploadedName});
+    report('U1 が印刷開始を受け付けました');
+    return true;
+  } catch (error) {
+    const failure = stage === '印刷開始' ? '印刷開始を確認できませんでした' : stage + 'に失敗しました';
+    report(`${failure}（${address}:${port}） ${error?.message || String(error)}`);
+    return false;
+  }
 }

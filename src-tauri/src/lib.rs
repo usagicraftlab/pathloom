@@ -2,6 +2,7 @@ mod cad_process;
 mod cad_runtime;
 mod codex_bridge;
 mod grasshopper_brep;
+mod moonraker;
 mod printer;
 mod project_files;
 use std::sync::{Arc, Mutex};
@@ -734,6 +735,7 @@ pub fn run() {
             printer::printer_connection_save,
             printer::printer_connection_test,
             printer::printer_upload_gcode,
+            moonraker::moonraker_post,
             grasshopper_bridge_status,
             grasshopper_brep_snapshots,
             import_live_step,

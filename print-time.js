@@ -1,3 +1,5 @@
+import {toolChangeDuration} from './printer-profiles.js';
+
 const distance = (a, b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 // Paths are immutable snapshots. Rotation/translation preserve extrusion length.
 const lengths = new WeakMap();
@@ -13,7 +15,7 @@ function endpoint(point,placement){
 }
 
 // Instances and paths must already be in the same order as G-code output.
-export function estimatePrintTime(instances, travelSpeed, maxHeight, initialTool = null) {
+export function estimatePrintTime(instances, travelSpeed, maxHeight, initialTool = null, secondsPerChange = toolChangeDuration()) {
   if (!(Number.isFinite(travelSpeed) && travelSpeed > 0)) throw new Error('Check travel speed');
   let printDistance = 0, travelDistance = 0, printSeconds = 0, toolChanges = 0;
   let previous = null, currentTool = initialTool;
@@ -39,7 +41,7 @@ export function estimatePrintTime(instances, travelSpeed, maxHeight, initialTool
     }
   }
   const travelSeconds = travelDistance / travelSpeed;
-  const toolChangeSeconds = toolChanges * 30;
+  const toolChangeSeconds = toolChanges * secondsPerChange;
   return { printDistance, travelDistance, printSeconds, travelSeconds, toolChanges, toolChangeSeconds,
     totalSeconds: printSeconds + travelSeconds + toolChangeSeconds };
 }

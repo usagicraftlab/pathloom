@@ -1,6 +1,6 @@
-import {U1, u1Defaults, u1JobValues, u1LayerCommands, u1PreheatCommands, validateU1Settings} from './snapmaker-u1.js';
+import {sendU1Job, U1, u1Defaults, u1JobValues, u1LayerCommands, u1PreheatCommands, validateU1Settings} from './snapmaker-u1.js';
 import {initModelWorkspace} from './cad/workspace-ui.js';
-import {defaultStartGcode,defaultToolChangeGcode,defaultEndGcode,profileGcodeDefaults,normalizeStoredGcode,renderGcodeTemplate} from './printer-profiles.js';
+import {defaultStartGcode,defaultToolChangeGcode,defaultEndGcode,profileGcodeDefaults,toolChangeDuration,normalizeStoredGcode,renderGcodeTemplate} from './printer-profiles.js';
 import {normalizeToolpath,toolSlots,outputToolOptions,validatePrintSettings,printableBounds} from './toolpath-data.js';
 import {advancePreview,curveDirection} from './preview-helpers.js';
 import {initCadGizmo} from './cad-gizmo.js';
@@ -389,7 +389,8 @@ function setU1Settings(settings) {
   const values = settings ? [settings.nozzleTemperatures[0], settings.bedTemperature] : previousTemperatures;
   if (values) [$('#nozzleTemperature').value, $('#bedTemperature').value] = values;
   if (!settings) previousTemperatures = null;
-  activeU1Settings = settings;
+  activeU1Settings = settings && {...u1Defaults, ...settings};
+  $('#sendToPrinterBtn').textContent = settings ? 'U1へ送信' : 'Send to Printer';
   $('#nozzleTemperatureLabel').textContent = settings ? 'T0 nozzle temperature' : 'Nozzle temperature';
 }
 function capturePrinterProfile() {
@@ -406,18 +407,23 @@ function loadU1Fields(name, saved) {
   fields.hidden = fields.disabled = name !== U1;
   if (fields.hidden) return;
   const settings = capturePrinterProfile().u1 ?? saved?.u1 ?? u1Defaults;
+  $('#u1Address').value = settings.address ?? u1Defaults.address;
+  $('#u1Port').value = settings.port ?? u1Defaults.port;
   settings.nozzleTemperatures.forEach((value, i) => $('#u1Nozzle' + i).value = value);
   $('#u1BedType').value = settings.bedType;
   $('#u1Bed').value = settings.bedTemperature;
   $('#u1Chamber').value = settings.chamberMode;
   $('#u1Standby').value = settings.standbyTemperature;
+  $('#u1ToolChangeTime').value = toolChangeDuration(name, settings);
 }
 function readU1Fields() {
   return validateU1Settings({
+    address:$('#u1Address').value.trim(), port:$('#u1Port').valueAsNumber,
     bedType:$('#u1BedType').value,
     nozzleTemperatures:[0,1,2,3].map(i => $('#u1Nozzle' + i).valueAsNumber),
     bedTemperature:$('#u1Bed').valueAsNumber, standbyTemperature:$('#u1Standby').valueAsNumber,
     chamberMode:Number($('#u1Chamber').value),
+    secondsPerToolChange:$('#u1ToolChangeTime').valueAsNumber,
   });
 }
 function readPrinterProfiles(){try{const value=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return{}}}
@@ -449,7 +455,7 @@ function renderPrintEstimate(){
     const ordered=[...instanceState.values()].filter(instance=>sourceState.get(instance.source)?.paths.length).sort((a,b)=>a.order-b.order);
     const instances=ordered.map((instance,index)=>({previousMaxZ:index?sourceMaxZ(sourceState.get(ordered[index-1].source)):0,paths:sourceState.get(instance.source).paths.map(path=>{const tool=sourceState.get(instance.source).tools.get(path.tool);return{points:path.points,placement:instance,tool:toolOutputId(path.tool,tool),speed:toolEffectiveSpeed(tool),erate:tool?.erate??1}})}));
     const start=renderGcodeTemplate(configuredStartGcode||defaultStartGcode,{}),matches=[...start.matchAll(/^\s*T(\d+)\b/gm)];
-    const result=estimatePrintTime(instances,Number($('#travelSpeed').value),configuredBuildVolume.maxHeight,matches.length?matches.at(-1)[1]:null);
+    const result=estimatePrintTime(instances,Number($('#travelSpeed').value),configuredBuildVolume.maxHeight,matches.length?matches.at(-1)[1]:null,toolChangeDuration($('#printerSelect').value, activeU1Settings));
     const usage=estimateFilamentUsage(instances,Number($('#printWidth').value),Number($('#printHeight').value),configuredFilamentDiameter);
     for(const[tool,mm]of [...usage].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}))){const row=document.createElement('div');row.className='estimate-filament-row';for(const text of [`T${tool}`,'·',mm.toFixed(1),'mm']){const cell=document.createElement('span');cell.textContent=text;row.append(cell)}filaments.appendChild(row)}
     filaments.style.setProperty('--filament-number-width',(Math.max(5,...[...usage.values()].map(mm=>mm.toFixed(1).length))+.5)+'ch');
@@ -526,6 +532,9 @@ function gcodeExportTargets(config){
   return {sources,instances:new Map(config.instances)};
 }
 function generateGcode(config=gcodeExportConfig()){
+  return prepareGcode(config).content;
+}
+function prepareGcode(config){
   const {sources:sourceState,instances:instanceState}=gcodeExportTargets(config),settings=config.settings,configuredBuildVolume=config.profile,
     configuredFilamentDiameter=config.profile.filamentDiameter,configuredStartGcode=config.profile.startGcode,configuredToolChangeGcode=config.profile.toolChangeGcode,configuredEndGcode=config.profile.endGcode;
   window.PathloomModel?.store.resolveBindings();for(const source of sourceState.values())for(const input of source.generator?.inputs||[])if(input.cadBinding&&cadInputUsed(source.generator,input.id)){const binding=window.PathloomModel?.store.document.outputBindings.find(b=>b.id===input.cadBinding.id);if(binding?.status!=='ready'||binding.resolvedResultHash!==input.cadBinding.resultHash)throw new Error(`CAD input ${input.name}: update or repair the CAD binding before exporting`)}
@@ -550,7 +559,8 @@ function generateGcode(config=gcodeExportConfig()){
   const endCode = renderGcodeTemplate(configuredEndGcode || defaults.endGcode, templateValues);
   const toolMatches=[...startCode.matchAll(/^\s*T(\d+)\b/gm)];let currentTool=toolMatches.length?toolMatches.at(-1)[1]:null,toolChangeCount=0;
   if(estimateInstances.some(instance=>instance.paths.some(path=>!/^\d+$/.test(path.tool))))throw new Error('Prusa output requires numeric tool IDs');
-  const estimate=estimatePrintTime(estimateInstances,travel,configuredBuildVolume.maxHeight,currentTool),usage=estimateFilamentUsage(estimateInstances,width,height,filamentD);
+  const secondsPerChange = toolChangeDuration(settings.printer, u1);
+  const estimate=estimatePrintTime(estimateInstances,travel,configuredBuildVolume.maxHeight,currentTool,secondsPerChange),usage=estimateFilamentUsage(estimateInstances,width,height,filamentD);
   const printerModel = u1 ? U1 : settings.printer==='Prusa CoreOne' ? 'COREONE' : 'MK4S';
   const lines = ['; Generated by Pathloom'];
   if (!u1) lines.push(exportThumbnails(sourceState,instanceState));
@@ -584,7 +594,7 @@ function generateGcode(config=gcodeExportConfig()){
         }
       }
       if(previousPoint){const lift=pathIndex===0?Math.min(configuredBuildVolume.maxHeight,sourceMaxZ(sourceState.get(orderedInstances[instanceIndex-1][1].source))+10):startZ;elapsed+=(Math.abs(lift-previousPoint[2])+Math.hypot(startX-previousPoint[0],startY-previousPoint[1])+Math.abs(startZ-lift))/travel}
-      if(currentTool!==null&&currentTool!==outputTool)elapsed+=30;
+      if(currentTool!==null&&currentTool!==outputTool)elapsed+=secondsPerChange;
       lines.push(progressCommand(elapsed,estimate.totalSeconds));
       lines.push(`\n; PATH ${pathIndex+1}, LAYER ${path.layer}, Z = ${startZ.toFixed(3)}`);
       if (!u1) lines.push('G92 E0');
@@ -620,7 +630,7 @@ function generateGcode(config=gcodeExportConfig()){
   }
   if (!u1) lines.push('M73 P100 R0');
   lines.push(`; estimated printing time (normal mode) = ${durationText(estimate.totalSeconds)}`,...usageComments(usage,filamentD));
-  lines.push('\n; End G-code',endCode,'; End of Pathloom output');return lines.join('\n');
+  lines.push('\n; End G-code',endCode,'; End of Pathloom output');return {content:lines.join('\n'), tools:[...usage.keys()].sort(), totalSeconds:estimate.totalSeconds};
 }
 window.Pathloom={viewState:()=>({projection:camera?.isOrthographicCamera?'orthographic':'perspective',axis:axisView,position:camera?.position.toArray(),target:controls?.target.toArray()}),getImportedStep:id=>structuredClone(importedShapes.find(shape=>shape.id===id)),addImportedStep:shape=>{importedShapes.push(shape);renderImportedShapes()},generateGcode,upsertLiveToolpath,loadUkigaraSample,addImportedBrepInspection,applyImportedBrepEdit};
 function downloadText(name,text){const blob=new Blob([text],{type:'text/plain'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
@@ -666,11 +676,38 @@ $('#layerSlider').addEventListener('input',e=>{$('#layerValue').textContent=`${e
 $('#autoArrangeEnabled').addEventListener('change',e=>{$('#arrangeGridSettings').disabled=!e.target.checked;if(e.target.checked)autoArrange(true)});
 $('#showPrintOrder').addEventListener('change',updatePrintOrderMarkers);
 $('#showCurveEndpoints').addEventListener('change',()=>{updateCurveEndpoints();requestPreviewRender()});
+async function confirmU1Send(config) {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) throw new Error('Printer sending requires Pathloom Desktop.');
+  const {address, port} = config.profile.u1;
+  const job = {...prepareGcode(config), address, port, filename:config.filename};
+  const dialog = $('#u1SendDialog'), start = $('#u1Start'), cancel = $('#u1Cancel'), status = $('#u1SendStatus');
+  $('#u1SendSummary').textContent = [address + ':' + port, job.filename,
+    '使用ツール ' + job.tools.map(tool => 'T' + tool).join(', '), '見積もり ' + formatPrintTime(job.totalSeconds)].join('\n');
+  status.textContent = '';
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (start.disabled) event.preventDefault(); };
+  start.onclick = async () => {
+    if (start.disabled) return;
+    start.disabled = cancel.disabled = true;
+    status.textContent = '送信中…';
+    const success = await sendU1Job(job, args => invoke('moonraker_post', args), message => {status.textContent = message});
+    start.disabled = cancel.disabled = false;
+    if (success) {showToast(status.textContent); dialog.close();}
+  };
+  dialog.showModal();
+  await new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+  start.onclick = cancel.onclick = dialog.oncancel = null;
+}
 async function executeOutput(send){
   const buttons=[$('#executeOutputBtn'),$('#sendToPrinterBtn')];if(buttons.some(button=>button.disabled))return;for(const button of buttons)button.disabled=true;
   try{
     $('#outputErrorDetails').hidden=true;
     const config=gcodeExportConfig(),filename=config.filename;
+    if(send && config.settings.printer === U1){
+      await confirmU1Send(config);
+      return;
+    }
     if(send){if(!window.PathloomPrinter)throw new Error('Printer sending requires Pathloom Desktop.');await window.PathloomPrinter.send({filename,generate:generateGcode});return}
     await repeatExport.export('gcode',config);
   }catch(err){const details=$('#outputErrorDetails');details.hidden=false;details.open=true;details.querySelector('pre').textContent=err.message||String(err);showToast('出力できませんでした。詳細を確認してください。','error')}finally{for(const button of buttons)button.disabled=false}

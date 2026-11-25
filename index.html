@@ -181,6 +181,13 @@
     </main>
   </div>
 
+  <dialog id="u1SendDialog" class="printer-send-dialog component-save-dialog" aria-labelledby="u1SendTitle">
+    <h2 id="u1SendTitle">U1へ送信</h2>
+    <p id="u1SendSummary" style="white-space: pre-line"></p>
+    <p id="u1SendStatus" role="status"></p>
+    <div class="printer-transfer-actions"><button id="u1Cancel">キャンセル</button><button class="primary" id="u1Start">送信して印刷開始</button></div>
+  </dialog>
+
   <dialog id="printerSendDialog" class="printer-send-dialog component-save-dialog" aria-labelledby="printerSendTitle">
     <form id="printerSendForm">
       <div class="library-head"><h2 id="printerSendTitle">Send to Printer</h2><button id="closePrinterSend" type="button" class="modal-close" aria-label="Close printer send">×</button></div>
@@ -222,10 +229,13 @@
             <label><span>Maximum height · Z (mm)</span><input id="profileMaxHeight" type="number" min="0.01" step="0.01" required></label>
             <fieldset id="u1ProfileFields" class="custom-gcode-field" hidden disabled>
               <legend>Snapmaker U1</legend>
+              <label><span>Printer address</span><input id="u1Address" pattern="[a-zA-Z0-9.\-]+|\[[0-9a-fA-F:]+\]" title="IP address or hostname" required autocomplete="off"></label>
+              <label><span>Port</span><input id="u1Port" type="number" min="1" max="65535" required></label>
               <label><span>T0 nozzle (°C)</span><input id="u1Nozzle0" type="number" min="90" required></label>
               <label><span>T1 nozzle (°C)</span><input id="u1Nozzle1" type="number" min="90" required></label>
               <label><span>T2 nozzle (°C)</span><input id="u1Nozzle2" type="number" min="90" required></label>
               <label><span>T3 nozzle (°C)</span><input id="u1Nozzle3" type="number" min="90" required></label>
+              <label><span>Tool change time (s)</span><input id="u1ToolChangeTime" type="number" min="0" step="any" required></label>
               <label><span>Bed plate</span><select id="u1BedType"><option>Textured PEI Plate</option><option>Smooth PEI Plate</option><option>High Temp Plate</option><option>Graphic Effect Plate</option></select></label>
               <label><span>Bed (°C)</span><input id="u1Bed" type="number" min="0" required></label>
               <label><span>Standby (°C)</span><input id="u1Standby" type="number" min="0" required></label>

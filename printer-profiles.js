@@ -1,4 +1,12 @@
-import {U1, u1Templates} from './snapmaker-u1.js';
+import {U1, u1Defaults, u1Templates} from './snapmaker-u1.js';
+const secondsPerToolChange = {
+  'Prusa MK4S': 30,
+  'Prusa CoreOne': 30,
+};
+export function toolChangeDuration(printer = 'Prusa CoreOne', u1Settings) {
+  if (printer === U1) return u1Settings?.secondsPerToolChange ?? u1Defaults.secondsPerToolChange;
+  return secondsPerToolChange[printer];
+}
 // Printer templates and legacy template migration; no UI or storage side effects.
 export const defaultStartGcode=`G90 ; use absolute coordinates
 M83 ; extruder relative mode

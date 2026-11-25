@@ -68,7 +68,7 @@ function validateLegacyProject(input){
   validatePrintSettings(project.settings);
   const profile=project.profile;
   if(!profile||!['filamentDiameter','bedWidth','bedDepth','maxHeight'].every(key=>finite(profile[key])&&profile[key]>0)||!['startGcode','toolChangeGcode','endGcode'].every(key=>typeof profile[key]==='string'))throw new Error('Invalid printer profile');
-  if(project.settings.printer===U1)validateU1Settings(profile.u1);
+  if(project.settings.printer===U1)profile.u1=validateU1Settings(profile.u1);
   if(!project.view||!finite(project.view.layer)||typeof project.view.showInputs!=='boolean')throw new Error('Invalid view settings');
   for(const key of ['selectedInstance','previewInstance'])if(project.view[key]!=null&&!(key==='previewInstance'&&project.view[key]==='ALL')&&!instanceIds.has(project.view[key]))throw new Error('Invalid saved object selection');
   if(project.view.projection!==undefined&&!['perspective','orthographic'].includes(project.view.projection))throw new Error('Invalid saved camera projection');
