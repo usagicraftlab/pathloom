@@ -1,3 +1,4 @@
+import {U1, validateU1Settings} from './snapmaker-u1.js';
 import {validateCadDocument} from './cad/document.js';
 import {BASIC_FIELDS,validatePrintSettings,validateToolSettings} from './toolpath-data.js';
 export {BASIC_FIELDS} from './toolpath-data.js';
@@ -63,10 +64,11 @@ function validateLegacyProject(input){
     if(!Array.isArray(entry)||entry.length!==2||typeof entry[0]!=='string'||instanceIds.has(entry[0]))throw new Error('Invalid instance');instanceIds.add(entry[0]);
     const instance=entry[1];if(!instance||!ids.has(instance.source)||![instance.x,instance.y,instance.rotation,instance.order].every(finite))throw new Error('Invalid placement');validatePauseLayers(instance.pauseLayers);
   }
-  if(!project.settings||!['Prusa MK4S','Prusa CoreOne'].includes(project.settings.printer))throw new Error('Invalid printer');
+  if(!project.settings||!['Prusa MK4S','Prusa CoreOne',U1].includes(project.settings.printer))throw new Error('Invalid printer');
   validatePrintSettings(project.settings);
   const profile=project.profile;
   if(!profile||!['filamentDiameter','bedWidth','bedDepth','maxHeight'].every(key=>finite(profile[key])&&profile[key]>0)||!['startGcode','toolChangeGcode','endGcode'].every(key=>typeof profile[key]==='string'))throw new Error('Invalid printer profile');
+  if(project.settings.printer===U1)validateU1Settings(profile.u1);
   if(!project.view||!finite(project.view.layer)||typeof project.view.showInputs!=='boolean')throw new Error('Invalid view settings');
   for(const key of ['selectedInstance','previewInstance'])if(project.view[key]!=null&&!(key==='previewInstance'&&project.view[key]==='ALL')&&!instanceIds.has(project.view[key]))throw new Error('Invalid saved object selection');
   if(project.view.projection!==undefined&&!['perspective','orthographic'].includes(project.view.projection))throw new Error('Invalid saved camera projection');

@@ -1,5 +1,6 @@
+import {U1, u1Defaults, u1JobValues, u1LayerCommands, u1PreheatCommands, validateU1Settings} from './snapmaker-u1.js';
 import {initModelWorkspace} from './cad/workspace-ui.js';
-import {defaultStartGcode,defaultToolChangeGcode,defaultEndGcode,profileGcodeDefaults,normalizeStoredGcode} from './printer-profiles.js';
+import {defaultStartGcode,defaultToolChangeGcode,defaultEndGcode,profileGcodeDefaults,normalizeStoredGcode,renderGcodeTemplate} from './printer-profiles.js';
 import {normalizeToolpath,toolSlots,outputToolOptions,validatePrintSettings,printableBounds} from './toolpath-data.js';
 import {advancePreview,curveDirection} from './preview-helpers.js';
 import {initCadGizmo} from './cad-gizmo.js';
@@ -381,11 +382,48 @@ function renderPalette(){const grid=$('#paletteGrid');grid.innerHTML='';const en
 function markPaletteSelection(){if(!activeTool)return;const tool=physicalToolAppearance(activeTool.toolId);if(!tool)return;$('#paletteGrid').querySelectorAll('.palette-swatch').forEach(b=>b.classList.toggle('active',b.dataset.hex.toUpperCase()===tool.color.toUpperCase()))}
 function applyPaletteEntry(entry){if(!activeTool)return;let updated=false;for(const source of sourceState.values())for(const[id,tool]of source.tools){if(id!==activeTool.toolId&&toolOutputId(id,tool)!==activeTool.toolId)continue;tool.color=entry.hex;tool.name=entry.name;tool.filamentId=entry.filamentId||null;updated=true}if(!updated)return;renderObjectUI();refreshVisibility();markPaletteSelection()}
 function openPalette(chip){const popover=$('#colorPopover'),chipRect=chip.getBoundingClientRect(),viewRect=viewport.getBoundingClientRect();popover.hidden=false;popover.style.left='18px';popover.style.top=`${Math.max(14,Math.min(viewRect.height-300,chipRect.top-viewRect.top))}px`;renderPalette()}
-let settingsReturnFocus=null;const PROFILE_KEY='pathloom.printerProfiles.v1';let configuredFilamentDiameter=1.75,configuredStartGcode='',configuredToolChangeGcode='',configuredEndGcode='';const profileFields=[['profileDiameter','filamentDiameter'],['profileBedWidth','bedWidth'],['profileBedDepth','bedDepth'],['profileMaxHeight','maxHeight']];const profileDefaults=[1.75,250,210,220];
+let settingsReturnFocus=null;const PROFILE_KEY='pathloom.printerProfiles.v1';let configuredFilamentDiameter=1.75,configuredStartGcode='',configuredToolChangeGcode='',configuredEndGcode='';const profileFields=[['profileDiameter','filamentDiameter'],['profileBedWidth','bedWidth'],['profileBedDepth','bedDepth'],['profileMaxHeight','maxHeight']];const profileDimensions=name=>name===U1?[1.75,270,270,270]:[1.75,250,210,220];
+let activeU1Settings = null, previousTemperatures = null;
+function setU1Settings(settings) {
+  if (settings && !activeU1Settings) previousTemperatures = [$('#nozzleTemperature').value, $('#bedTemperature').value];
+  const values = settings ? [settings.nozzleTemperatures[0], settings.bedTemperature] : previousTemperatures;
+  if (values) [$('#nozzleTemperature').value, $('#bedTemperature').value] = values;
+  if (!settings) previousTemperatures = null;
+  activeU1Settings = settings;
+  $('#nozzleTemperatureLabel').textContent = settings ? 'T0 nozzle temperature' : 'Nozzle temperature';
+}
+function capturePrinterProfile() {
+  const profile = {filamentDiameter:configuredFilamentDiameter, ...configuredBuildVolume,
+    startGcode:configuredStartGcode, toolChangeGcode:configuredToolChangeGcode, endGcode:configuredEndGcode};
+  if (activeU1Settings) {
+    profile.u1 = {...activeU1Settings, bedTemperature:Number($('#bedTemperature').value),
+      nozzleTemperatures:[Number($('#nozzleTemperature').value), ...activeU1Settings.nozzleTemperatures.slice(1)]};
+  }
+  return profile;
+}
+function loadU1Fields(name, saved) {
+  const fields = $('#u1ProfileFields');
+  fields.hidden = fields.disabled = name !== U1;
+  if (fields.hidden) return;
+  const settings = capturePrinterProfile().u1 ?? saved?.u1 ?? u1Defaults;
+  settings.nozzleTemperatures.forEach((value, i) => $('#u1Nozzle' + i).value = value);
+  $('#u1BedType').value = settings.bedType;
+  $('#u1Bed').value = settings.bedTemperature;
+  $('#u1Chamber').value = settings.chamberMode;
+  $('#u1Standby').value = settings.standbyTemperature;
+}
+function readU1Fields() {
+  return validateU1Settings({
+    bedType:$('#u1BedType').value,
+    nozzleTemperatures:[0,1,2,3].map(i => $('#u1Nozzle' + i).valueAsNumber),
+    bedTemperature:$('#u1Bed').valueAsNumber, standbyTemperature:$('#u1Standby').valueAsNumber,
+    chamberMode:Number($('#u1Chamber').value),
+  });
+}
 function readPrinterProfiles(){try{const value=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return{}}}
 function selectSettingsTab(tab){for(const key of ['printer','connection','filament']){const name=key==='connection'?'connection':key;$('#'+name+'Settings').hidden=key!==tab;$('#'+name+'SettingsTab').setAttribute('aria-selected',String(key===tab))}if(tab==='connection')document.dispatchEvent(new Event('pathloom:open-printer-settings-tab'))}
-function loadPrinterProfile(){const name=$('#profilePrinter').value,saved=readPrinterProfiles()[name],defaults=profileGcodeDefaults(name);profileFields.forEach(([field,basic],i)=>{$(`#${field}`).value=Number(saved?.[basic])>0?Number(saved[basic]):profileDefaults[i]});$('#profileStartGcode').value=normalizeStoredGcode(typeof saved?.startGcode==='string'?saved.startGcode:defaults.startGcode);$('#profileToolChangeGcode').value=normalizeStoredGcode(typeof saved?.toolChangeGcode==='string'?saved.toolChangeGcode:defaults.toolChangeGcode);$('#profileEndGcode').value=normalizeStoredGcode(typeof saved?.endGcode==='string'?saved.endGcode:defaults.endGcode)}
-function applyPrinterProfile(name){const saved=readPrinterProfiles()[name],defaults=profileGcodeDefaults(name);profileFields.forEach(([,basic],i)=>{const value=Number(saved?.[basic])>0?Number(saved[basic]):profileDefaults[i];if(basic==='filamentDiameter')configuredFilamentDiameter=value;else if(basic in configuredBuildVolume)configuredBuildVolume[basic]=value;else $(`#${basic}`).value=value});configuredStartGcode=normalizeStoredGcode(typeof saved?.startGcode==='string'?saved.startGcode:defaults.startGcode);configuredToolChangeGcode=normalizeStoredGcode(typeof saved?.toolChangeGcode==='string'?saved.toolChangeGcode:defaults.toolChangeGcode);configuredEndGcode=normalizeStoredGcode(typeof saved?.endGcode==='string'?saved.endGcode:defaults.endGcode);syncToolSpeedPlaceholders();updateBuildVolumePreview();buildInstances()}
+function loadPrinterProfile(){const name=$('#profilePrinter').value,saved=readPrinterProfiles()[name],defaults=profileGcodeDefaults(name);loadU1Fields(name,saved);profileFields.forEach(([field,basic],i)=>{$(`#${field}`).value=Number(saved?.[basic])>0?Number(saved[basic]):profileDimensions(name)[i]});$('#profileStartGcode').value=normalizeStoredGcode(typeof saved?.startGcode==='string'?saved.startGcode:defaults.startGcode);$('#profileToolChangeGcode').value=normalizeStoredGcode(typeof saved?.toolChangeGcode==='string'?saved.toolChangeGcode:defaults.toolChangeGcode);$('#profileEndGcode').value=normalizeStoredGcode(typeof saved?.endGcode==='string'?saved.endGcode:defaults.endGcode)}
+function applyPrinterProfile(name){const saved=readPrinterProfiles()[name],defaults=profileGcodeDefaults(name);setU1Settings(name===U1?(saved?.u1??u1Defaults):null);profileFields.forEach(([,basic],i)=>{const value=Number(saved?.[basic])>0?Number(saved[basic]):profileDimensions(name)[i];if(basic==='filamentDiameter')configuredFilamentDiameter=value;else if(basic in configuredBuildVolume)configuredBuildVolume[basic]=value;else $(`#${basic}`).value=value});configuredStartGcode=normalizeStoredGcode(typeof saved?.startGcode==='string'?saved.startGcode:defaults.startGcode);configuredToolChangeGcode=normalizeStoredGcode(typeof saved?.toolChangeGcode==='string'?saved.toolChangeGcode:defaults.toolChangeGcode);configuredEndGcode=normalizeStoredGcode(typeof saved?.endGcode==='string'?saved.endGcode:defaults.endGcode);syncToolSpeedPlaceholders();updateBuildVolumePreview();buildInstances()}
 function openSettings(tab='printer'){settingsReturnFocus=document.activeElement;$('#profilePrinter').innerHTML=$('#printerSelect').innerHTML;$('#profilePrinter').value=$('#printerSelect').value;loadPrinterProfile();renderFilamentLibrary();selectSettingsTab(tab);$('#libraryModal').hidden=false;$('#'+tab+'SettingsTab').focus()}
 function openLibrary(){openSettings('filament')}
 function closeLibrary(){$('#libraryModal').hidden=true;resetFilamentForm();settingsReturnFocus?.focus()}
@@ -400,7 +438,6 @@ function transformedPoints(path,instance){const a=(instance.rotation||0)*Math.PI
 function printerPoints(path,instance,volume=configuredBuildVolume){return transformedPoints(path,instance).map(([x,y,z])=>[x+volume.bedWidth/2,y+volume.bedDepth/2,z])}
 function sourceMaxZ(source){return sourceBounds(source).maxZ}
 const gcodeComment=value=>String(value).replace(/[\x00-\x1f\x7f]/g,' ');
-function renderGcodeTemplate(template,values){return String(template||'').replace(/\{([a-z0-9_]+)\}/gi,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match).trim()}
 function formatPrintTime(seconds){const total=Math.ceil(seconds),hours=Math.floor(total/3600),minutes=Math.floor(total%3600/60),remaining=total%60;return hours?`${hours}h ${minutes}m ${remaining}s`:`${minutes}m ${remaining}s`}
 let printEstimateFrame=null;
 function schedulePrintEstimate(){if(printEstimateFrame!==null)return;printEstimateFrame=requestAnimationFrame(()=>{printEstimateFrame=null;renderPrintEstimate()})}
@@ -475,7 +512,7 @@ function gcodeExportConfig(){
   const project=$('#projectName').textContent.trim(),base=project&&project!=='Untitled'?project.replace(/\.pathloom$/i,''):'pathloom-output';
   return {documentId:window.PathloomModel?.store.document.id,filename:base.replace(/[\x00-\x1f<>:"/\\|?*]/g,'-').slice(0,120)+'.gcode',
     settings:{printer:$('#printerSelect').value,...Object.fromEntries(BASIC_FIELDS.map(id=>[id,Number($('#'+id).value)]))},
-    profile:{filamentDiameter:configuredFilamentDiameter,...configuredBuildVolume,startGcode:configuredStartGcode,toolChangeGcode:configuredToolChangeGcode,endGcode:configuredEndGcode},
+    profile:capturePrinterProfile(),
     sources:[...sourceState].map(([id,source])=>[id,{tools:structuredClone([...source.tools])}]),instances:structuredClone([...instanceState])};
 }
 function gcodeExportTargets(config){
@@ -504,14 +541,26 @@ function generateGcode(config=gcodeExportConfig()){
   const areaMinX=Math.max(0,Math.floor(printMinX)),areaMinY=Math.max(0,Math.floor(printMinY)),areaMaxX=Math.min(configuredBuildVolume.bedWidth,Math.ceil(printMaxX)),areaMaxY=Math.min(configuredBuildVolume.bedDepth,Math.ceil(printMaxY));
   if(printMinX<0||printMinY<0||printMaxX>configuredBuildVolume.bedWidth||printMaxY>configuredBuildVolume.bedDepth||printMaxZ>configuredBuildVolume.maxHeight)throw new Error('Objects extend outside the configured build volume');
   const templateValues={bed_temperature:bedTemperature,nozzle_temperature:nozzleTemperature,fan_speed_percent:fanSpeed,fan_speed_255:Math.round(fanSpeed*255/100),travel_speed:travel,travel_feedrate:Math.round(travel*60),bed_width:configuredBuildVolume.bedWidth,bed_depth:configuredBuildVolume.bedDepth,max_height:configuredBuildVolume.maxHeight,print_min_x:areaMinX,print_min_y:areaMinY,print_max_x:areaMaxX,print_max_y:areaMaxY,print_area_width:Math.max(1,areaMaxX-areaMinX),print_area_height:Math.max(1,areaMaxY-areaMinY),print_max_z:Number(printMaxZ.toFixed(3)),print_max_z_plus_10:Number(Math.min(configuredBuildVolume.maxHeight,printMaxZ+10).toFixed(3))};
-  const startCode=renderGcodeTemplate(configuredStartGcode||defaultStartGcode,templateValues),endCode=renderGcodeTemplate(configuredEndGcode||defaultEndGcode,templateValues),lines=['; Generated by Pathloom',`; width=${width.toFixed(2)} height=${height.toFixed(2)} filament=${filamentD.toFixed(2)}`,'; Start G-code',startCode];
-  const toolMatches=[...startCode.matchAll(/^\s*T(\d+)\b/gm)];let currentTool=toolMatches.length?toolMatches.at(-1)[1]:null,toolChangeCount=0;
   const estimateInstances=orderedInstances.map(([,instance],index)=>({previousMaxZ:index?sourceMaxZ(sourceState.get(orderedInstances[index-1][1].source)):0,paths:sourceState.get(instance.source).paths.map(path=>{const tool=sourceState.get(instance.source).tools.get(path.tool);return{points:path.points,placement:instance,tool:toolOutputId(path.tool,tool),speed:Math.round(toolEffectiveSpeed(tool,settings.printSpeed)*60)/60,erate:tool?.erate??1}})}));
+  const u1 = settings.printer === U1 ? config.profile.u1 : null;
+  if (settings.printer === U1) Object.assign(templateValues, u1JobValues(estimateInstances, u1));
+  const preheats = u1 && u1PreheatCommands(estimateInstances, u1);
+  const defaults = u1 ? profileGcodeDefaults(U1) : {startGcode:defaultStartGcode,toolChangeGcode:defaultToolChangeGcode,endGcode:defaultEndGcode};
+  const startCode = renderGcodeTemplate(configuredStartGcode || defaults.startGcode, templateValues);
+  const endCode = renderGcodeTemplate(configuredEndGcode || defaults.endGcode, templateValues);
+  const toolMatches=[...startCode.matchAll(/^\s*T(\d+)\b/gm)];let currentTool=toolMatches.length?toolMatches.at(-1)[1]:null,toolChangeCount=0;
   if(estimateInstances.some(instance=>instance.paths.some(path=>!/^\d+$/.test(path.tool))))throw new Error('Prusa output requires numeric tool IDs');
   const estimate=estimatePrintTime(estimateInstances,travel,configuredBuildVolume.maxHeight,currentTool),usage=estimateFilamentUsage(estimateInstances,width,height,filamentD);
-  lines.splice(1,0,exportThumbnails(sourceState,instanceState),`; estimated printing time (normal mode) = ${durationText(estimate.totalSeconds)}`,...usageComments(usage,filamentD),`; printer_model = ${settings.printer==='Prusa CoreOne'?'COREONE':'MK4S'}`,`; layer_height = ${height}`,`; filament_diameter = ${filamentD}`,`; extrusion_width = ${width}`);
-  lines.push(progressCommand(0,estimate.totalSeconds));
-  let elapsed=0,previousPoint=null;
+  const printerModel = u1 ? U1 : settings.printer==='Prusa CoreOne' ? 'COREONE' : 'MK4S';
+  const lines = ['; Generated by Pathloom'];
+  if (!u1) lines.push(exportThumbnails(sourceState,instanceState));
+  lines.push(`; estimated printing time (normal mode) = ${durationText(estimate.totalSeconds)}`, ...usageComments(usage,filamentD),
+    `; printer_model = ${printerModel}`, `; layer_height = ${height}`, `; filament_diameter = ${filamentD}`, `; extrusion_width = ${width}`,
+    `; width=${width.toFixed(2)} height=${height.toFixed(2)} filament=${filamentD.toFixed(2)}`, '; Start G-code');
+  const initialProgress = progressCommand(0,estimate.totalSeconds);
+  if (u1) lines.push(initialProgress, 'M106 S0', 'M106 P2 S0', ';TYPE:Custom', startCode, 'G21');
+  else lines.push(startCode, initialProgress);
+  let elapsed=0,previousPoint=null,currentLayer=0;
   for(const[instanceIndex,[instanceId,instance]]of orderedInstances.entries()){
     const source=sourceState.get(instance.source);validatePauseLayers(instance.pauseLayers,source.maxLayer);lines.push(`\n; INSTANCE ${gcodeComment(instanceDisplayName(instanceId,instance))}`);
     if(instanceIndex>0){
@@ -522,25 +571,55 @@ function generateGcode(config=gcodeExportConfig()){
     source.paths.forEach((path,pathIndex)=>{
       const tool=source.tools.get(path.tool),outputTool=toolOutputId(path.tool,tool),numericTool=Number(outputTool);
       const points=printerPoints(path,instance,configuredBuildVolume),[startX,startY,startZ]=points[0],travelFeedrate=Math.round(travel*60);
-      if(previousLayerZ!==startZ){lines.push(';LAYER_CHANGE',`;Z:${startZ.toFixed(3)}`,`;HEIGHT:${(previousLayerZ===null?startZ:startZ-previousLayerZ).toFixed(3)}`);previousLayerZ=startZ;if(!emittedPauses.has(path.layer)){lines.push(...pauseGcode(path.layer,instance.pauseLayers));emittedPauses.add(path.layer)}}
+      if (previousLayerZ !== startZ) {
+        lines.push(';LAYER_CHANGE', `;Z:${startZ.toFixed(3)}`, `;HEIGHT:${(previousLayerZ===null?startZ:startZ-previousLayerZ).toFixed(3)}`);
+        previousLayerZ = startZ;
+        if (u1) {
+          lines.push(...u1LayerCommands(templateValues.total_layers, ++currentLayer));
+          if (currentLayer === 2) lines.push(`M106 S${templateValues.fan_speed_255}`);
+        }
+        if (!emittedPauses.has(path.layer)) {
+          lines.push(...pauseGcode(path.layer,instance.pauseLayers));
+          emittedPauses.add(path.layer);
+        }
+      }
       if(previousPoint){const lift=pathIndex===0?Math.min(configuredBuildVolume.maxHeight,sourceMaxZ(sourceState.get(orderedInstances[instanceIndex-1][1].source))+10):startZ;elapsed+=(Math.abs(lift-previousPoint[2])+Math.hypot(startX-previousPoint[0],startY-previousPoint[1])+Math.abs(startZ-lift))/travel}
       if(currentTool!==null&&currentTool!==outputTool)elapsed+=30;
       lines.push(progressCommand(elapsed,estimate.totalSeconds));
-      lines.push(`\n; PATH ${pathIndex+1}, LAYER ${path.layer}, Z = ${startZ.toFixed(3)}`,'G92 E0');
-      if(instanceIndex===0||pathIndex>0)lines.push(`G1 Z${startZ.toFixed(3)} F${travelFeedrate}`,`G1 X${startX.toFixed(3)} Y${startY.toFixed(3)} F${travelFeedrate}`);
+      lines.push(`\n; PATH ${pathIndex+1}, LAYER ${path.layer}, Z = ${startZ.toFixed(3)}`);
+      if (!u1) lines.push('G92 E0');
+      const changingTool = currentTool !== null && currentTool !== outputTool;
+      const approachAfterChange = u1 && (!previousPoint || changingTool);
+      if (!approachAfterChange && (instanceIndex===0 || pathIndex>0)) {
+        lines.push(`G1 Z${startZ.toFixed(3)} F${travelFeedrate}`, `G1 X${startX.toFixed(3)} Y${startY.toFixed(3)} F${travelFeedrate}`);
+      }
       if(currentTool!==outputTool){
         if(Number.isInteger(numericTool)&&numericTool>=0){
           if(currentTool===null)lines.push(`T${numericTool}`);
-          else{lines.push(renderGcodeTemplate(configuredToolChangeGcode||defaultToolChangeGcode,{...templateValues,from_tool:currentTool,to_tool:outputTool,start_x:startX.toFixed(3),start_y:startY.toFixed(3),layer_z:startZ.toFixed(3),tool_change_index:toolChangeCount+1,tool_change_load:toolChangeCount===0?12.4:22.4}));toolChangeCount++}
+          else {
+            const values = {...templateValues, from_tool:currentTool, to_tool:outputTool,
+              start_x:startX.toFixed(3), start_y:startY.toFixed(3), layer_z:startZ.toFixed(3),
+              tool_change_index:toolChangeCount+1, tool_change_load:toolChangeCount===0?12.4:22.4};
+            if (u1) Object.assign(values, {current_layer:currentLayer, next_temperature:u1.nozzleTemperatures[numericTool]});
+            lines.push(renderGcodeTemplate(configuredToolChangeGcode || defaults.toolChangeGcode, values));
+            toolChangeCount++;
+          }
         }else lines.push(`; TOOL ${outputTool}`);
         currentTool=outputTool;
+      }
+      const preheat = preheats?.get(estimateInstances[instanceIndex].paths[pathIndex]);
+      if (preheat) lines.push(preheat);
+      if (approachAfterChange) {
+        lines.push(`G1 X${startX.toFixed(3)} Y${startY.toFixed(3)} F${travelFeedrate}`, `G1 Z${startZ.toFixed(3)} F${travelFeedrate}`);
+        if (changingTool) lines.push('G1 E1.5 F1800');
       }
       const speed=Math.round(toolEffectiveSpeed(tool,settings.printSpeed)*60),multiplier=tool?.erate??1;
       for(let index=1;index<points.length;index++){const[x,y,z]=points[index],[previousX,previousY,previousZ]=points[index-1],length=Math.hypot(x-previousX,y-previousY,z-previousZ),extrusion=length*ePerMmBase*multiplier;elapsed+=length/(speed/60);lines.push(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${z.toFixed(3)} E${extrusion.toFixed(5)} F${speed}`)}
       previousPoint=points.at(-1);
     });
   }
-  lines.push('M73 P100 R0',`; estimated printing time (normal mode) = ${durationText(estimate.totalSeconds)}`,...usageComments(usage,filamentD));
+  if (!u1) lines.push('M73 P100 R0');
+  lines.push(`; estimated printing time (normal mode) = ${durationText(estimate.totalSeconds)}`,...usageComments(usage,filamentD));
   lines.push('\n; End G-code',endCode,'; End of Pathloom output');return lines.join('\n');
 }
 window.Pathloom={viewState:()=>({projection:camera?.isOrthographicCamera?'orthographic':'perspective',axis:axisView,position:camera?.position.toArray(),target:controls?.target.toArray()}),getImportedStep:id=>structuredClone(importedShapes.find(shape=>shape.id===id)),addImportedStep:shape=>{importedShapes.push(shape);renderImportedShapes()},generateGcode,upsertLiveToolpath,loadUkigaraSample,addImportedBrepInspection,applyImportedBrepEdit};
@@ -612,7 +691,7 @@ $('#repeatExportBtn').addEventListener('click',async()=>{try{await repeatExport.
 $('#openLibrary').addEventListener('click',openLibrary);$('#closeLibrary').addEventListener('click',closeLibrary);$('#libraryModal').addEventListener('pointerdown',e=>{if(e.target===$('#libraryModal'))closeLibrary()});$('#filamentForm').addEventListener('submit',upsertFilament);$('#cancelFilamentEdit').addEventListener('click',resetFilamentForm);$('#filamentColor').addEventListener('input',e=>$('#filamentHex').value=e.target.value.toUpperCase());$('#filamentHex').addEventListener('input',e=>{const hex=normalizeHex(e.target.value);if(hex)$('#filamentColor').value=hex});
 $('#openSettings').addEventListener('click',()=>openSettings());document.addEventListener('pathloom:open-printer-settings',()=>openSettings('connection'));
 $('#printerSettingsTab').addEventListener('click',()=>selectSettingsTab('printer'));$('#filamentSettingsTab').addEventListener('click',()=>selectSettingsTab('filament'));$('#connectionSettingsTab').addEventListener('click',()=>selectSettingsTab('connection'));$('#profilePrinter').addEventListener('change',loadPrinterProfile);$('#printerSelect').addEventListener('change',()=>applyPrinterProfile($('#printerSelect').value));
-$('#printerProfileForm').addEventListener('submit',e=>{e.preventDefault();const profiles=readPrinterProfiles(),name=$('#profilePrinter').value,profile={};for(const[field,basic]of profileFields){const value=Number($(`#${field}`).value);if(!Number.isFinite(value)||value<=0){showToast('Enter positive profile values','error');return}profile[basic]=value}profile.startGcode=$('#profileStartGcode').value.trim();profile.toolChangeGcode=$('#profileToolChangeGcode').value.trim();profile.endGcode=$('#profileEndGcode').value.trim();try{profiles[name]=profile;localStorage.setItem(PROFILE_KEY,JSON.stringify(profiles));$('#printerSelect').value=name;applyPrinterProfile(name);showToast('Printer profile saved')}catch{showToast('Unable to save printer profile','error')}});
+$('#printerProfileForm').addEventListener('submit',e=>{e.preventDefault();const profiles=readPrinterProfiles(),name=$('#profilePrinter').value,profile={};for(const[field,basic]of profileFields){const value=Number($(`#${field}`).value);if(!Number.isFinite(value)||value<=0){showToast('Enter positive profile values','error');return}profile[basic]=value}profile.startGcode=$('#profileStartGcode').value.trim();profile.toolChangeGcode=$('#profileToolChangeGcode').value.trim();profile.endGcode=$('#profileEndGcode').value.trim();try{if(name===U1)profile.u1=readU1Fields();profiles[name]=profile;localStorage.setItem(PROFILE_KEY,JSON.stringify(profiles));$('#printerSelect').value=name;applyPrinterProfile(name);showToast('Printer profile saved')}catch{showToast('Unable to save printer profile','error')}});
 document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&$('#libraryModal').hidden&&!e.altKey&&!e.ctrlKey&&!e.metaKey){const target=e.target;if(target===$('#pathSlider')||target===$('#layerSlider')||!target.closest('input,select,textarea,[contenteditable],button')){e.preventDefault();const step=(e.key==='ArrowRight'||e.key==='ArrowUp'?1:-1)*(e.shiftKey?10:1);if(e.key==='ArrowUp'||e.key==='ArrowDown')stepPreviewLayer(step);else stepLayerPoint(step);return}}if(e.key==='Escape'){if(!$('#libraryModal').hidden)closeLibrary();else $('#colorPopover').hidden=true}if(e.key==='Tab'&&!$('#libraryModal').hidden){const items=[...$('#libraryModal').querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled&&el.getClientRects().length);const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 $('#arrangeGridSettings').disabled=!$('#autoArrangeEnabled').checked;$('#rowOffsetField').hidden=$('#gridPattern').value!=='staggered';applyPrinterProfile($('#printerSelect').value);renderPalette();renderFilamentLibrary();renderAllUI();initializePreview().catch(err=>{console.error('3D preview initialization failed',err);showToast('Unable to load 3D preview. Settings remain available.','error')});
 
@@ -647,7 +726,7 @@ function captureProject({allowCadDraft=false}={}){
   for(const source of sourceState.values())if(source.generator&&source.generationError&&!(allowCadDraft&&source.generator.inputs?.some(i=>i.cadBinding)))throw new Error(`${source.label}: fix the generation error before saving`);
   return {format:'pathloom',version:1,printLinks:structuredClone(printLinks),sources:[...sourceState.values()].map(source=>{const owner=source.generatorGroup&&[...sourceState.values()].find(s=>s.generatorGroup===source.generatorGroup&&s.generator);return {...source,tools:[...source.tools],liveSource:source.generator?source.liveSource:undefined,...(owner&&owner.id!==source.id?{generator:undefined,generatorRef:owner.id}:{generatorRef:undefined})}}),instances:[...instanceState],importedShapes:importedShapes.map(({id,name,visible,sliceLayerHeight,assetId,brepIndex,brep,kernel,faces,meshes,placementMatrix})=>({id,name,visible,sliceLayerHeight,assetId,brepIndex,brep:brep?structuredClone(brep):undefined,kernel,faces:faces?structuredClone(faces):undefined,meshes:structuredClone(meshes),placementMatrix:placementMatrix?structuredClone(placementMatrix):undefined})),
     settings:{printer:$('#printerSelect').value,...Object.fromEntries(BASIC_FIELDS.map(id=>[id,Number($('#'+id).value)]))},
-    profile:{filamentDiameter:configuredFilamentDiameter,...configuredBuildVolume,startGcode:configuredStartGcode,toolChangeGcode:configuredToolChangeGcode,endGcode:configuredEndGcode},
+    profile:capturePrinterProfile(),
     layout:Object.fromEntries(Object.entries(LAYOUT_DEFAULTS).map(([id,value])=>[id,typeof value==='boolean'?$('#'+id).checked:typeof value==='number'?Number($('#'+id).value):$('#'+id).value])),
     view:{selectedInstance,previewInstance,projection:camera?.isOrthographicCamera?'orthographic':'perspective',axis:axisView,zoom:camera?.zoom||1,...(camera?.isOrthographicCamera?{orthoHeight:camera.top-camera.bottom}:{}),layer:Number($('#layerSlider').value),showInputs:!$('#cadShowInputs')||$('#cadShowInputs').checked,camera:camera?.position.toArray(),target:controls?.target.toArray(),showPrintOrder:$('#showPrintOrder').checked,showCurveEndpoints:$('#showCurveEndpoints').checked},
     cad:window.PathloomCad?.snapshot?.()||null};
@@ -663,6 +742,7 @@ function restoreProject(raw){
   for(const[id,instance]of project.instances)instanceState.set(id,instance);
   sourceCounter=Math.max(0,...sources.map(s=>Number(s.id.replace(/^S/,''))||0));selectedInstance=project.view.selectedInstance||project.instances[0]?.[0]||null;previewInstance=project.view.previewInstance||null;
   $('#printerSelect').value=project.settings.printer;
+  setU1Settings(project.settings.printer===U1?project.profile.u1:null);
   for(const id of BASIC_FIELDS)$('#'+id).value=project.settings[id];
   configuredFilamentDiameter=project.profile.filamentDiameter;Object.assign(configuredBuildVolume,{bedWidth:project.profile.bedWidth,bedDepth:project.profile.bedDepth,maxHeight:project.profile.maxHeight});
   configuredStartGcode=project.profile.startGcode;configuredToolChangeGcode=project.profile.toolChangeGcode;configuredEndGcode=project.profile.endGcode;

@@ -1,3 +1,4 @@
+import {U1, u1Templates} from './snapmaker-u1.js';
 // Printer templates and legacy template migration; no UI or storage side effects.
 export const defaultStartGcode=`G90 ; use absolute coordinates
 M83 ; extruder relative mode
@@ -120,5 +121,6 @@ M107 ; turn off fan
 M84 ; disable motors
 M73 P100 R0
 M73 Q100 S0`;
-export function profileGcodeDefaults(name){return name==='Prusa MK4S'?{startGcode:referenceStartGcode,toolChangeGcode:referenceToolChangeGcode,endGcode:referenceEndGcode}:{startGcode:defaultStartGcode,toolChangeGcode:defaultToolChangeGcode,endGcode:defaultEndGcode}}
+export function profileGcodeDefaults(name){if(name===U1)return u1Templates;return name==='Prusa MK4S'?{startGcode:referenceStartGcode,toolChangeGcode:referenceToolChangeGcode,endGcode:referenceEndGcode}:{startGcode:defaultStartGcode,toolChangeGcode:defaultToolChangeGcode,endGcode:defaultEndGcode}}
 export function normalizeStoredGcode(code){return String(code||'').replace(/^M555 X63 Y42 W123 H125$/m,'M555 X{print_min_x} Y{print_min_y} W{print_area_width} H{print_area_height}').replace(/^M106 S125(?:\s*;.*)?$/m,'M106 S{fan_speed_255} ; set fan to {fan_speed_percent}%')}
+export function renderGcodeTemplate(template,values){return String(template||'').replace(/\{([a-z0-9_]+)\}/gi,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match).trim()}
