@@ -2,7 +2,7 @@
 export const U1 = 'Snapmaker U1';
 const bedTypes = ['Textured PEI Plate', 'High Temp Plate', 'Graphic Effect Plate', 'Smooth PEI Plate'];
 export const u1Defaults = {
-  secondsPerToolChange: 20, // Preheated head exchange, including pre-extrusion.
+  secondsPerToolChange: 7, // Preheated head exchange, including pre-extrusion.
   address: '192.168.11.55', port: 7125,
   nozzleTemperatures: [220, 220, 220, 220], bedTemperature: 65,
   chamberMode: 2, standbyTemperature: 70, bedType: bedTypes[0],

@@ -11,7 +11,7 @@ test('saved U1 profile drives a T3 → T1 → T3 export', async ({page}) => {
   await expect(page.locator('#u1Port')).toHaveValue('7125');
   await page.locator('#u1Address').fill('printer.local');
   await page.locator('#u1Port').fill('17125');
-  await expect(page.getByLabel('Tool change time (s)')).toHaveValue('20');
+  await expect(page.getByLabel('Tool change time (s)')).toHaveValue('7');
   await page.getByLabel('Tool change time (s)').fill('12.5');
   await page.locator('#u1Nozzle3').fill('235');
   await page.locator('#u1Nozzle1').fill('215');

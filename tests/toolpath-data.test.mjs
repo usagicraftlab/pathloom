@@ -55,16 +55,16 @@ test('cached distance estimates agree with transformed geometry for rotated repe
   assert.deepEqual(estimateFilamentUsage([{paths}],.6,.3,1.75),estimateFilamentUsage([{paths:[{...paths[0],points:transformed}]}],.6,.3,1.75));
 });
 
-test('the same two swaps take 60 seconds on Core One and 40 seconds on a preheated U1', () => {
+test('the same two swaps take 60 seconds on Core One and 14 seconds on a preheated U1', () => {
   const paths = ['3','1','3'].map(tool => ({points:[[0,0,1],[10,0,1]], speed:10, tool}));
   const estimate = printer => estimatePrintTime([{paths}], 10, 220, '3', toolChangeDuration(printer));
   const core = estimate('Prusa CoreOne'), u1 = estimate('Snapmaker U1');
   assert.deepEqual(core, {printDistance:30, travelDistance:20, printSeconds:3, travelSeconds:2,
     toolChanges:2, toolChangeSeconds:60, totalSeconds:65});
-  assert.deepEqual(u1, {...core, toolChangeSeconds:40, totalSeconds:45});
+  assert.deepEqual(u1, {...core, toolChangeSeconds:14, totalSeconds:19});
 });
 
-test('U1 projects restore their tool change time and default older files to 20 seconds', () => {
+test('U1 projects restore their tool change time and default older files to 7 seconds', () => {
   const p = project();
   p.settings.printer = U1;
   p.profile.u1 = {...u1Defaults};
@@ -78,7 +78,7 @@ test('U1 projects restore their tool change time and default older files to 20 s
     assert.equal(estimate.totalSeconds, 5 + 2 * seconds);
   }
   delete p.profile.u1.secondsPerToolChange;
-  assert.equal(reload().secondsPerToolChange, 20);
+  assert.equal(reload().secondsPerToolChange, 7);
   p.profile.u1.secondsPerToolChange = -1;
   assert.throws(reload, /tool change time/);
 });
