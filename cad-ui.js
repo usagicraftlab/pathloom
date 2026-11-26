@@ -1,3 +1,5 @@
+import {categoryOf, menuLayoutKey, readMenuLayout} from './cad/add-menu-layout.js';
+import {openMenuEditor} from './cad/add-menu-editor.js';
 import {explainOperationError} from './operation-feedback.js';
 import {createCadWorker} from './cad-worker-client.js';
 import {updateRhinoInput} from './gh-brep-live.js';
@@ -173,15 +175,41 @@ export function initCad(api){
   document.addEventListener('pathloom:ai-inline-close',event=>{const host=event.detail?.host;if(addMenu.contains(host))host.previousElementSibling?.setAttribute('aria-expanded','false')});
   function showAddMenu(event){
     if(workspaceMode!=='generate'||event.defaultPrevented||event.target.closest('.graph-node,.node-toolbar,.node-port,.node-wire,.operation-shell,button,input,textarea,select,summary,a,form,details'))return;
-    event.preventDefault();document.getElementById('cadInputInspector').hidden=true;closeAddMenu();document.querySelectorAll('.operation-context').forEach(menu=>menu.hidden=true);addMenu.replaceChildren();
+    event.preventDefault();document.getElementById('cadInputInspector').hidden=true;closeAddMenu();document.querySelectorAll('.operation-context').forEach(menu=>menu.hidden=true);renderAddMenu(event);
+  }
+  function renderAddMenu(event){
+    addMenu.replaceChildren();
     const search=document.createElement('input');search.type='search';search.className='component-menu-search';search.placeholder='Search components…';search.setAttribute('aria-label','Search components');const root=document.createElement('details'),heading=document.createElement('summary');heading.textContent='Add Component';root.append(heading);
-    const makeGroup=(parent,label)=>{const detail=document.createElement('details'),summary=document.createElement('summary');summary.textContent=label;detail.append(summary);parent.append(detail);return detail};
-    for(const[type,label]of [['point','Point'],['surface','STEP Input'],['rhino','Rhino B-rep Input']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',async()=>{try{closeAddMenu();const shape=type==='surface'?await chooseStepShape():null;if(type==='surface'&&!shape)return;const next=clone(definition);if(type==='rhino'&&next.inputs.some(input=>input.liveSource==='gh-brep-1')){inputUi.restoreSelection(next.inputs.find(input=>input.liveSource==='gh-brep-1').id);return}const input=newInput(type==='rhino'?'surface':type,next.inputs);if(type==='rhino'){input.name='Rhino B-rep Input';input.liveSource='gh-brep-1'}if(shape){input.filename=shape.name;input.meshes=shape.meshes;if(shape.brep){input.brep=shape.brep;input.faces=shape.faces;input.kernel=shape.kernel}}input.exposed=true;next.inputs.push(input);replace(next);inputUi.restoreSelection(input.id);drawInputs()}catch(error){api.toast(error.message,'error')}});root.append(button)}
-    const categories=new Map(),categoryFor=group=>{if(!categories.has(group))categories.set(group,makeGroup(root,group));return categories.get(group)};
-    for(const group of COMPONENT_GROUPS){const members=Object.entries(OPERATIONS).filter(([,spec])=>spec.group===group&&!spec.legacy);if(!members.length)continue;const category=categoryFor(group);for(const[operation,spec]of members){const button=document.createElement('button');button.type='button';button.textContent=spec.label;button.dataset.search=[operation,spec.description||''].join(' ');button.addEventListener('click',()=>{try{closeAddMenu();const outputStep=definition.steps.find(step=>step.id===definition.output),outputType=operationSpec(definition,outputStep)?.returns,faceSketchOperation=operation==='face-polyline'||operation==='face-spline',next=appendComponent(definition,operation,{detached:faceSketchOperation||definition.output!==null&&!['curve','contours'].includes(outputType)}),created=next.steps.at(-1);replace(next);if(faceSketchOperation)queueMicrotask(()=>document.dispatchEvent(new CustomEvent('pathloom:face-sketch-start',{detail:{stepId:created.id}})))}catch(error){api.toast(error.message,'error')}});category.append(button)}}
-    const printOutputButton=document.createElement('button');printOutputButton.type='button';printOutputButton.textContent='Print output';printOutputButton.addEventListener('click',()=>{try{closeAddMenu();replace(addPrintOutput(definition))}catch(error){api.toast(error.message,'error')}});categoryFor('Toolpath').append(printOutputButton);
-    for(const entry of searchLibrary(library,'','operation')){const category=categoryFor(entry.group||'Custom'),button=document.createElement('button');button.type='button';button.textContent=entry.name;button.title=entry.description||entry.name;button.addEventListener('click',()=>{closeAddMenu();useLibraryEntry(entry.id,true)});category.append(button)}
-    const create=document.createElement('button');create.type='button';create.textContent='Create new component';create.setAttribute('aria-expanded','false');const aiHost=document.createElement('div');aiHost.className='add-node-ai-host';aiHost.hidden=true;create.addEventListener('click',()=>createWithAi(create,aiHost));const empty=document.createElement('p');empty.className='component-search-empty';empty.textContent='No matching components';empty.hidden=true;addMenu.append(search,root,empty,create,aiHost);addMenu.hidden=false;
+    const makeGroup=label=>{const detail=document.createElement('details'),summary=document.createElement('summary');summary.textContent=label;detail.append(summary);return detail};
+    const savedOperations=searchLibrary(library,'','operation');
+    const groups=[...new Set([...COMPONENT_GROUPS,...savedOperations.map(entry=>entry.group||'Custom')])];
+    let layout;
+    try{layout=readMenuLayout(localStorage.getItem(menuLayoutKey),groups)}
+    catch{layout=readMenuLayout(null,groups)}
+    const items=[],categories=new Map(layout.categories.map(({id,name})=>[id,makeGroup(name)]));
+    function place(id,group,button,name=button.textContent){
+      const item={id,group,name};items.push(item);
+      (categories.get(categoryOf(layout,item))||root).append(button);
+    }
+    for(const[type,label]of [['point','Point'],['surface','STEP Input'],['rhino','Rhino B-rep Input']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',async()=>{try{closeAddMenu();const shape=type==='surface'?await chooseStepShape():null;if(type==='surface'&&!shape)return;const next=clone(definition);if(type==='rhino'&&next.inputs.some(input=>input.liveSource==='gh-brep-1')){inputUi.restoreSelection(next.inputs.find(input=>input.liveSource==='gh-brep-1').id);return}const input=newInput(type==='rhino'?'surface':type,next.inputs);if(type==='rhino'){input.name='Rhino B-rep Input';input.liveSource='gh-brep-1'}if(shape){input.filename=shape.name;input.meshes=shape.meshes;if(shape.brep){input.brep=shape.brep;input.faces=shape.faces;input.kernel=shape.kernel}}input.exposed=true;next.inputs.push(input);replace(next);inputUi.restoreSelection(input.id);drawInputs()}catch(error){api.toast(error.message,'error')}});place('input:'+type,null,button)}
+    for(const[operation,spec]of Object.entries(OPERATIONS)){if(spec.legacy)continue;const button=document.createElement('button');button.type='button';button.textContent=spec.label;button.dataset.search=[operation,spec.description||''].join(' ');button.addEventListener('click',()=>{try{closeAddMenu();const outputStep=definition.steps.find(step=>step.id===definition.output),outputType=operationSpec(definition,outputStep)?.returns,faceSketchOperation=operation==='face-polyline'||operation==='face-spline',next=appendComponent(definition,operation,{detached:faceSketchOperation||definition.output!==null&&!['curve','contours'].includes(outputType)}),created=next.steps.at(-1);replace(next);if(faceSketchOperation)queueMicrotask(()=>document.dispatchEvent(new CustomEvent('pathloom:face-sketch-start',{detail:{stepId:created.id}})))}catch(error){api.toast(error.message,'error')}});place('operation:'+operation,spec.group,button)}
+    const printOutputButton=document.createElement('button');printOutputButton.type='button';printOutputButton.textContent='Print output';printOutputButton.addEventListener('click',()=>{try{closeAddMenu();replace(addPrintOutput(definition))}catch(error){api.toast(error.message,'error')}});place('action:print','Toolpath',printOutputButton);
+    for(const entry of savedOperations){const button=document.createElement('button');button.type='button';button.textContent=entry.name;button.title=entry.description||entry.name;button.addEventListener('click',()=>{closeAddMenu();useLibraryEntry(entry.id,true)});place('library:'+entry.id,entry.group||'Custom',button,entry.name+' · Library r'+entry.revision)}
+    for(const category of categories.values()){
+      if(category.childElementCount>1)root.append(category);
+    }
+    const create=document.createElement('button');create.type='button';create.textContent='Create new component';create.setAttribute('aria-expanded','false');const aiHost=document.createElement('div');aiHost.className='add-node-ai-host';aiHost.hidden=true;create.addEventListener('click',()=>createWithAi(create,aiHost));const empty=document.createElement('p');empty.className='component-search-empty';empty.textContent='No matching components';empty.hidden=true;
+    const edit=document.createElement('button');
+    edit.type='button';
+    edit.textContent='Edit categories';
+    edit.addEventListener('click',()=>{
+      try{
+        document.dispatchEvent(new Event('pathloom:ai-dismiss'));
+        openMenuEditor(addMenu,groups,items,()=>renderAddMenu(event));
+      }catch(error){api.toast(error.message,'error')}
+    });
+    addMenu.append(search,root,empty,edit,create,aiHost);
+    addMenu.hidden=false;
     const entries=[...root.querySelectorAll('button')].map(button=>{const groups=[];for(let parent=button.parentElement;parent&&parent!==addMenu;parent=parent.parentElement)if(parent.tagName==='DETAILS')groups.push(parent.querySelector(':scope > summary')?.textContent||'');return{button,text:[button.textContent,button.title,button.dataset.search,...groups].join(' ').normalize('NFKC').toLowerCase()}});
     search.addEventListener('input',()=>{const terms=search.value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);for(const entry of entries)entry.button.hidden=!terms.every(term=>entry.text.includes(term));for(const detail of [...root.querySelectorAll('details')].reverse()){detail.hidden=![...detail.querySelectorAll('button')].some(button=>!button.hidden)&&terms.length>0;detail.open=terms.length>0&&!detail.hidden}root.open=terms.length>0;empty.hidden=!terms.length||entries.some(entry=>!entry.button.hidden)});
     search.addEventListener('keydown',key=>{if(!['Enter','ArrowDown'].includes(key.key))return;key.preventDefault();const first=entries.find(entry=>!entry.button.hidden);if(first){if(key.key==='Enter')first.button.click();else{for(let parent=first.button.parentElement;parent&&parent!==addMenu;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;first.button.focus()}}});
