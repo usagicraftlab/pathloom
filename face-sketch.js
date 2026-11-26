@@ -105,6 +105,10 @@ export function validateFaceSketch(step,inputs,finite=Number.isFinite){
     Object.hasOwn(DEFAULT_SKETCH_PLANES,sketch.plane)&&step.source==null&&
     Array.isArray(sketch.points)&&sketch.points.length<=256&&
     sketch.points.every(point=>Array.isArray(point)&&point.length===2&&point.every(value=>finite(value)&&Math.abs(value)<=10000));
+  // An unbound copy keeps its local control points until a face is chosen.
+  if(step.pendingInputs && sketch?.inputId===undefined && sketch?.faceIndex===undefined)
+    return Array.isArray(sketch?.points) && sketch.points.length<=256 &&
+      sketch.points.every(point=>Array.isArray(point)&&point.length===2&&point.every(value=>finite(value)&&Math.abs(value)<=10000));
   const input=inputs.get(sketch?.inputId);
   return !!sketch&&typeof sketch==='object'&&typeof sketch.inputId==='string'&&
     step.source===`input:${sketch.inputId}`&&Number.isInteger(sketch.faceIndex)&&sketch.faceIndex>=0&&

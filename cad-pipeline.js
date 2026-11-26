@@ -32,7 +32,7 @@ export const OPERATIONS = {
 // Reusable data-only recipes expand to the same checked primitive graph.
 export const RECIPE_FORMAT={operation:'recipe:<id>',version:'pinned recipe version',definition:{id:'custom-bottom',version:1,label:'Reusable bottom',accepts:'paths',params:{layers:'number',spacing:'number'},defaults:{layers:2,spacing:.6},steps:[{id:'fill',operation:'bottom',version:1,source:'$input',params:{layers:{parameter:'layers'},spacing:{parameter:'spacing'}}}],output:'fill'},rules:['recipes are embedded in definition.recipes','at most 16 recipes, 16 internal steps and 24 parameters each','composite recipes contain native operations; alternatively use code with a returns type for isolated JavaScript','internal source $input is the incoming geometry','params reference outer recipe parameters with {parameter: name}','every declared parameter must be used with its declared type','change version when changing a recipe; preserve old definitions']};
 export function operationSpec(definition,step,seen=new Set()){
-  const operation=typeof step==='string'?step:step?.operation;if(OPERATIONS[operation]){const spec=OPERATIONS[operation];if(spec.returns==='same'&&typeof step!=='string'){if(seen.has(step.id))return {...spec,returns:'unknown'};seen.add(step.id);const source=(definition.steps||[]).find(s=>s.id===step.source);return {...spec,returns:source?operationSpec(definition,source,seen)?.returns:step.source?.startsWith('input:')&&definition.inputs?.some(input=>`input:${input.id}`===step.source&&input.type==='curve')?'contours':step.pendingInputs?'curve':'unknown'}}return spec}
+  const operation=typeof step==='string'?step:step?.operation;if(OPERATIONS[operation]){const spec=OPERATIONS[operation];if(spec.returns==='same'&&typeof step!=='string'){if(seen.has(step.id))return {...spec,returns:'unknown'};seen.add(step.id);const source=(definition.steps||[]).find(s=>s.id===step.source);return {...spec,returns:source?operationSpec(definition,source,seen)?.returns:step.source?.startsWith('input:')&&definition.inputs?.some(input=>`input:${input.id}`===step.source&&input.type==='curve')?'contours':step.pendingInputs?(step.pendingSourceType||'curve'):'unknown'}}return spec}
   const recipes=(definition?.recipes||[]).filter(r=>operation===`recipe:${r.id}`&&(typeof step==='string'||r.version===step.version)).sort((a,b)=>b.version-a.version);
   const program=(definition?.programs||[]).find(r=>operation===`program:${r.id}`&&r.version===step.version);if(program)return{...program,recipe:false};
   const recipe=recipes[0];return recipe?{...recipe,returns:recipeReturnType(recipe),recipe:true}:null;
@@ -105,8 +105,16 @@ export function migrateDefinition(legacy){
 // Print objects share a processing graph, but have independent final inputs.
 export function printOutputNodes(d){return [{id:d.printOutput?.id||'main',nodeId:'$output',name:d.printOutput?.name||d.name,source:d.output,toolSource:d.toolOutput,intro:d.printOutput?.intro},...(d.printOutputs||[]).map(output=>({...output,nodeId:`$output:${output.id}`}))]}
 export const isPrintOutputNode=id=>id==='$output'||id?.startsWith('$output:');
+export function appendPrintOutput(d,base){
+  const outputs=printOutputNodes(d),id=uniqueId('object',outputs.map(o=>o.id));
+  d.printOutputs??=[];
+  d.printOutputs.push({id,name:base.name,source:base.source,...(base.toolSource?{toolSource:base.toolSource}:{}),...(base.intro?{intro:structuredClone(base.intro)}:{})});
+  return `$output:${id}`;
+}
 export function addPrintOutput(raw,copyNode='$output'){
-  const d=validatePipeline(raw),outputs=printOutputNodes(d),base=outputs.find(o=>o.nodeId===copyNode)||outputs[0],id=uniqueId('object',outputs.map(o=>o.id));d.printOutputs??=[];d.printOutputs.push({id,name:`Object ${outputs.length+1}`,source:base.source,...(base.toolSource?{toolSource:base.toolSource}:{}),...(base.intro?{intro:structuredClone(base.intro)}:{})});return validatePipeline(d);
+  const d=validatePipeline(raw),outputs=printOutputNodes(d),base=outputs.find(o=>o.nodeId===copyNode)||outputs[0];
+  appendPrintOutput(d,{...base,name:`Object ${outputs.length+1}`});
+  return validatePipeline(d);
 }
 export function updatePrintOutput(raw,nodeId,changes){const d=validatePipeline(raw);if(nodeId==='$output'){d.printOutput={...d.printOutput,...changes};delete d.printOutput.source;delete d.printOutput.toolSource;if(Object.hasOwn(changes,'source'))d.output=changes.source;if(Object.hasOwn(changes,'toolSource')){if(changes.toolSource)d.toolOutput=changes.toolSource;else delete d.toolOutput}}else{const output=d.printOutputs?.find(o=>`$output:${o.id}`===nodeId);if(!output)throw new Error('Unknown Print output');Object.assign(output,changes);if(output.toolSource===null)delete output.toolSource}return validatePipeline(d)}
 export function removePrintOutput(raw,nodeId){const d=validatePipeline(raw);if(nodeId==='$output'){const next=d.printOutputs?.shift();if(!next)throw new Error('Keep at least one Print output');d.output=next.source;d.printOutput={id:next.id,name:next.name,...(next.intro?{intro:next.intro}:{})};if(next.toolSource)d.toolOutput=next.toolSource;else delete d.toolOutput;if(d.editor?.nodes?.[`$output:${next.id}`])d.editor.nodes.$output=d.editor.nodes[`$output:${next.id}`]}else{if(!d.printOutputs?.some(o=>`$output:${o.id}`===nodeId))throw new Error('Unknown Print output');d.printOutputs=d.printOutputs.filter(o=>`$output:${o.id}`!==nodeId)}return validatePipeline(d)}
@@ -155,6 +163,7 @@ export function validatePipeline(raw){
   for(const step of d.steps){
     const spec=operationSpec(d,step);
     if(!idValid(step.id)||results.has(step.id)||!spec||step.version!==(spec.code!==undefined?spec.version:1)||!step.params||typeof step.params!=='object'||Array.isArray(step.params))throw new Error('Invalid operation or version');
+    if(step.pendingSourceType!==undefined&&!isCurveType(step.pendingSourceType))throw new Error('Invalid pending geometry type');
     if(step.pendingInputs!==undefined&&typeof step.pendingInputs!=='boolean')throw new Error('Invalid Component input state');
     if(isFaceSketchOperation(step.operation)&&step.sketch!==undefined&&!validateFaceSketch(step,inputs,finite))throw new Error(`Invalid face sketch for ${step.id}`)
     const workplaneSketch=isFaceSketchOperation(step.operation)&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
@@ -241,7 +250,7 @@ export function executePipeline(raw,{sectionPoints,validateSection,sliceBrep,run
     const inputSpec=operationSpec(definition,step),curveRefs=curveInputReferences(step,inputSpec);
     const workplaneSketch=isFaceSketchOperation(step.operation)&&Object.hasOwn(DEFAULT_SKETCH_PLANES,step.sketch?.plane);
     const unavailable=id=>!results.has(id.startsWith('step:')?id.slice(5):id.startsWith('input:')?id:inputs.has(id)?`input:${id}`:id);
-    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&!workplaneSketch&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&(!step.sketch||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
+    if((inputSpec.accepts&&inputSpec.accepts!=='branches'&&!workplaneSketch&&(!step.source||!results.has(step.source)))||(inputSpec.accepts==='branches'&&(!step.sources||step.sources.length<2||step.sources.some(id=>!results.has(id))))||curveRefs.some(unavailable)||(step.pendingInputs&&Object.entries(inputSpec.params).some(([key,type])=>type==='curves'&&step.params[key].length<Math.max(1,inputSpec.minCurves?.[key]??1)))||(isFaceSketchOperation(step.operation)&&((!workplaneSketch&&!step.sketch?.inputId)||step.sketch.points.length<2))){warnings.push(`${step.label||inputSpec.label||step.id}: waiting for inputs`);continue}
     const p=Object.fromEntries(Object.entries(step.params).map(([key,value])=>[key,resolve(value)]));let result;
     let source=step.source?results.get(step.source):null;
     if(['twist-scale','radial-wave','shells','bottom','assign-tool','build-toolpath','to-toolpath'].includes(step.operation)&&source)source=source.map(path=>({...path,points:path.points.map(point=>point.length===2?[...point,0]:[...point])}));

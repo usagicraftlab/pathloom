@@ -1,3 +1,4 @@
+import {copyGraphSelection,pasteGraphSelection} from './cad/graph-clipboard.js';
 import {createAiCanvasCard} from './cad-ai-card.js';
 import {printOutputNodes,isPrintOutputNode,operationSpec,geometrySourceType} from './cad-pipeline.js';
 import {geometryEdges,connectGeometry,disconnectGeometry,removeGraphNodes} from './cad-graph.js';
@@ -20,7 +21,10 @@ const PORT_VISUALS={
 };
 const portVisual=type=>PORT_VISUALS[type]||PORT_VISUALS.Geometry;
 export function initNodeEditor(host,api){
-  const toolbar=document.createElement('div');toolbar.className='node-toolbar';const fitButton=button('⌖','Fit nodes'),arrange=button('↕','Arrange nodes'),hint=document.createElement('span');hint.textContent='';toolbar.append(fitButton,arrange,hint);const geometryVisibility=document.querySelector('.geometry-visibility');if(geometryVisibility)toolbar.append(geometryVisibility);
+  const toolbar=document.createElement('div');toolbar.className='node-toolbar';const fitButton=button('⌖','Fit nodes'),arrange=button('↕','Arrange nodes'),hint=document.createElement('span');hint.textContent='';
+  const copyButton=button('コピー','選択をコピー (⌘C)'),pasteButton=button('貼り付け','貼り付け (⌘V)');
+  copyButton.disabled=pasteButton.disabled=true;
+  toolbar.append(fitButton,arrange,copyButton,pasteButton,hint);const geometryVisibility=document.querySelector('.geometry-visibility');if(geometryVisibility)toolbar.append(geometryVisibility);
   const viewport=document.createElement('div');viewport.className='node-viewport';viewport.tabIndex=0;viewport.setAttribute('aria-label','Processing node graph');
   const world=document.createElement('div');world.className='node-world';const wires=svg('svg');wires.classList.add('node-wires');world.append(wires);viewport.append(world);host.replaceChildren(toolbar,viewport);
   let nodes=new Map(),definition=null,view={x:20,y:20,zoom:1},positions={},gesture=null,connecting=null,mouse=null,selectedEdge=null,frame=null,suppressClick=false,deferredLayout=null,selection=new Set(),cadBindingHighlights=[];
@@ -37,7 +41,7 @@ export function initNodeEditor(host,api){
     if(!definition)return;
     api.navigateBindings?.(bindingIdsForGraphSelection(definition,{nodeIds:[...selection],edge:selectedEdge}),{kind});
   }
-  function paintSelection(){for(const[id,node]of nodes)node.classList.toggle('node-selected',selection.has(id));paintCadHighlights()}
+  function paintSelection(){copyButton.disabled=!selection.size;for(const[id,node]of nodes)node.classList.toggle('node-selected',selection.has(id));paintCadHighlights()}
   function persist(){api.layoutChanged({nodes:structuredClone(positions),view:{...view}})}
   function transform(){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.zoom})`;aiCard.setZoom(view.zoom)}
   function local(event){const rect=viewport.getBoundingClientRect();return{x:(event.clientX-rect.left-view.x)/view.zoom,y:(event.clientY-rect.top-view.y)/view.zoom}}
@@ -128,10 +132,32 @@ export function initNodeEditor(host,api){
   viewport.addEventListener('click',event=>{if(suppressClick){suppressClick=false;event.preventDefault();event.stopImmediatePropagation()}},true);
   viewport.addEventListener('wheel',event=>{if(event.target.closest('.operation-card'))return;event.preventDefault();const point=local(event),rect=viewport.getBoundingClientRect(),zoom=Math.max(.15,Math.min(2,view.zoom*Math.exp(-event.deltaY*.001)));view={x:event.clientX-rect.left-point.x*zoom,y:event.clientY-rect.top-point.y*zoom,zoom};transform();persist();redraw()},{passive:false});
   function zoomAtCenter(factor,reset=false){const x=viewport.clientWidth/2,y=viewport.clientHeight/2,zoom=reset?1:Math.max(.15,Math.min(2,view.zoom*factor));view={x:x-(x-view.x)*zoom/view.zoom,y:y-(y-view.y)*zoom/view.zoom,zoom};transform();redraw();persist()}
+  let clipboard=null,pasteCount=0;
+  function copySelection(){
+    const copied=copyGraphSelection(api.definition(),selection,positions);
+    if(!copied)return false;
+    clipboard=copied;pasteCount=0;pasteButton.disabled=false;
+    return true;
+  }
+  function pasteSelection(){
+    if(!clipboard)return false;
+    const pasted=pasteGraphSelection(api.definition(),clipboard,{nodes:positions,view},32*(pasteCount+1));
+    api.replace(pasted.definition,{recordImmediately:true});
+    pasteCount++;
+    selection=pasted.selection;selectedEdge=null;
+    paintSelection();notifyNavigation();redraw();
+    return true;
+  }
+  for(const [control,action] of [[copyButton,copySelection],[pasteButton,pasteSelection]]){
+    control.addEventListener('click',()=>{try{action();viewport.focus()}catch(error){api.error(error.message)}});
+  }
   document.addEventListener('keydown',event=>{
     if(document.body.dataset.workspaceMode!=='generate'||viewport.clientWidth<10||event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),.workspace-modes,.operation-context,.component-details-panel,#cadInputInspector')||document.querySelector('dialog[open],.modal-backdrop:not([hidden])'))return;
     const command=event.metaKey||event.ctrlKey,key=event.key.toLowerCase();let handled=true;
     if(command&&key==='a'){selection=event.shiftKey?new Set():new Set(nodes.keys());paintSelection();viewport.focus({preventScroll:true})}
+    else if(command&&!event.altKey&&!event.shiftKey&&(key==='c'||key==='v')){
+      try{handled=key==='c'?copySelection():pasteSelection()}catch(error){api.error(error.message)}
+    }
     else if(command&&key==='z'){api.undo?.(event.shiftKey?1:-1)}
     else if(command&&(key==='k'||key==='f')){const r=viewport.getBoundingClientRect();viewport.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+20}))}
     else if(event.key==='Escape'){connecting=null;mouse=null;selectedEdge=null;selection.clear();paintSelection();notifyNavigation();hint.textContent='';redraw()}

@@ -8,12 +8,12 @@ export function renderFaceSketchSettings({step,host,changed,refresh,close}){
   const editor=document.createElement('section');editor.className='face-sketch-settings';
   const status=document.createElement('p');status.className='hint';
   const isWorkplane=!!step.sketch?.plane;
-  status.textContent=step.sketch?`${isWorkplane?step.sketch.plane+'平面':`STEP面 ${step.sketch.faceIndex+1}`} · ${step.sketch.points.length}点`:`${label}を作成する平面を選択してください。`;
+  status.textContent=step.sketch?`${isWorkplane?step.sketch.plane+'平面':step.sketch.inputId?`STEP面 ${step.sketch.faceIndex+1}`:'面未選択'} · ${step.sketch.points.length}点`:`${label}を作成する平面を選択してください。`;
   const chooseWorkplane=plane=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-plane',{detail:{stepId:step.id,plane}}));close()};
   if(isFaceSketchOperation(step.operation))for(const plane of Object.keys(DEFAULT_SKETCH_PLANES))editor.append(button(`${plane}平面`,()=>chooseWorkplane(plane)));
   const start=()=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-step',{detail:{stepId:step.id}}));close()};
   editor.append(button(isWorkplane?'STEP面に切り替え':'STEP面を選択',start));
-  if(step.sketch){
+  if(step.sketch && (isWorkplane || step.sketch.inputId)){
     const resume=()=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-resume',{detail:{stepId:step.id}}));close()};
     const undo=button('最後の点を戻す',()=>{step.sketch.points.pop();changed();refresh()});undo.disabled=!step.sketch.points.length;
     const clear=button('点をクリア',()=>{step.sketch.points=[];changed();refresh()});clear.disabled=!step.sketch.points.length;
