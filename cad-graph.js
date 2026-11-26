@@ -1,4 +1,4 @@
-import {isPrintOutputNode,printOutputNodes,updatePrintOutput,removePrintOutput,isCurveType,geometrySourceType,removeOperation,inputReferences,curveInputReferences,acceptsGeometryType,validatePipeline,operationSpec,migrateDefinition,resolveValue} from './cad-pipeline.js';
+import {isPrintOutputNode,printOutputNodes,updatePrintOutput,isCurveType,geometrySourceType,acceptsGeometryType,validatePipeline,operationSpec,migrateDefinition,resolveValue} from './cad-pipeline.js';
 export const OUTPUT_NODE='$output';
 export function geometryEdges(raw){const d=migrateDefinition(raw);return d.steps.flatMap(step=>{const spec=operationSpec(d,step),curves=Object.entries(step.params||{}).filter(([key])=>spec?.params?.[key]==='curves').flatMap(([slot,ids])=>(ids||[]).map(id=>({from:id.startsWith('step:')?id.slice(5):d.inputs.some(input=>input.id===id)?`input:${id}`:id,to:step.id,slot})));const points=Object.entries(step.params||{}).filter(([key,value])=>spec?.params?.[key]==='point'&&value?.input).map(([slot,value])=>({from:`input:${value.input}`,to:step.id,slot}));return [...curves,...points,...(step.sources?step.sources.map((from,slot)=>({from,to:step.id,slot:String(slot)})):step.source?[{from:step.source,to:step.id,slot:'source'}]:[])]}).concat(printOutputNodes(d).flatMap(o=>[...(o.source?[{from:o.source,to:o.nodeId,slot:'output'}]:[]),...(o.toolSource?[{from:o.toolSource,to:o.nodeId,slot:'tools'}]:[])]))}
 export function sortGraph(raw){
@@ -34,12 +34,4 @@ export function disconnectGeometry(raw,edge){
   else throw new Error('Connection not found');
   target.pendingInputs=true;return validatePipeline(d);
 }
-export function removeGraphNodes(raw,ids){
-  const selected=new Set(ids);let d=validatePipeline(raw);
-  for(const id of [...selected].filter(isPrintOutputNode).sort((a,b)=>a==='$output'?1:b==='$output'?-1:0))d=removePrintOutput(d,id);
-  const removed=d.steps.filter(step=>selected.has(step.id));if(removed.length===d.steps.length)throw new Error('Keep at least one geometry Component connected to Print output');
-  for(const step of [...removed].reverse())d=removeOperation(d,step.id);
-  for(const id of selected)if(id.startsWith('input:')){const inputId=id.slice(6);if(printOutputNodes(d).some(o=>o.source===id)||d.steps.some(step=>inputReferences(step).includes(inputId)||curveInputReferences(step,operationSpec(d,step)).includes(inputId)))throw new Error('Disconnect the selected input before deleting it');d.inputs=d.inputs.filter(input=>input.id!==inputId)}
-  return validatePipeline(d);
-}
-export {validateEditorState as validateEditor} from './cad-pipeline.js';
+export {removeGraphNodes,validateEditorState as validateEditor} from './cad-pipeline.js';

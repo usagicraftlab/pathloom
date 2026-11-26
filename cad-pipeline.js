@@ -77,7 +77,25 @@ export function expandRecipes(raw,{aliases}={}){
     for(const[key,type]of Object.entries(spec.params)){const value=step.params[key];if(value&&typeof value==='object'&&!Array.isArray(value)){if(Object.keys(value).length!==1||d.inputs.find(input=>input.id===value.input)?.type!==type)throw new Error('Invalid typed recipe argument')}else if(!validLiteral(type,value))throw new Error('Missing or invalid recipe argument')}
     if(spec.code!==undefined){d.programs??=[];if(!d.programs.some(r=>r.id===spec.id&&r.version===spec.version))d.programs.push(structuredClone(d.recipes.find(r=>r.id===spec.id&&r.version===spec.version)));const copy={...structuredClone(step),operation:`program:${spec.id}`,source:upstream(step.source)};for(const[key,type]of Object.entries(spec.params))if(type==='curves')copy.params[key]=copy.params[key].map(ref=>ref.startsWith('step:')?`step:${upstream(ref.slice(5))}`:ref);expanded.push(copy);mapping.set(step.id,step.id);continue}
     const local=new Map([['$input',upstream(step.source)]]);
-    for(const inner of spec.steps){const copy=structuredClone(inner);if(step.pendingInputs)copy.pendingInputs=true;copy.id=uniqueId('recipe-step',[...usedIds]);usedIds.add(copy.id);local.set(inner.id,copy.id);if(copy.source)copy.source=local.get(copy.source);if(copy.sources)copy.sources=copy.sources.map(id=>local.get(id));for(const[key,value]of Object.entries(copy.params))if(value&&typeof value==='object'&&!Array.isArray(value))copy.params[key]=structuredClone(step.params[value.parameter]);expanded.push(copy)}mapping.set(step.id,local.get(spec.output));
+    for(const inner of spec.steps){
+      const copy=structuredClone(inner);
+      if(step.pendingInputs){
+        copy.pendingInputs=true;
+        if(!step.source&&inner.source==='$input'&&OPERATIONS[inner.operation].returns==='same'){
+          copy.pendingSourceType=step.pendingSourceType||spec.accepts;
+        }
+      }
+      copy.id=uniqueId('recipe-step',[...usedIds]);
+      usedIds.add(copy.id);
+      local.set(inner.id,copy.id);
+      if(copy.source)copy.source=local.get(copy.source);
+      if(copy.sources)copy.sources=copy.sources.map(id=>local.get(id)).filter(Boolean);
+      for(const [key,value] of Object.entries(copy.params)){
+        if(value&&typeof value==='object'&&!Array.isArray(value))copy.params[key]=structuredClone(step.params[value.parameter]);
+      }
+      expanded.push(copy);
+    }
+    mapping.set(step.id,local.get(spec.output));
   }
   if(expanded.length>256)throw new Error('Expanded recipe graph is too large');if(aliases)for(const[key,value]of mapping)aliases[key]=value;d.steps=expanded;d.output=mapping.get(d.output)||d.output;if(d.toolOutput)d.toolOutput=mapping.get(d.toolOutput)||d.toolOutput;for(const output of d.printOutputs||[]){output.source=mapping.get(output.source)||output.source;if(output.toolSource)output.toolSource=mapping.get(output.toolSource)||output.toolSource}delete d.recipes;return d;
 }
@@ -102,11 +120,18 @@ export function migrateDefinition(legacy){
     {id:'tools',operation:'assign-tool',version:1,source:'twist',params:{sequence:{input:'tools'}}}
   ],output:'tools'};
 }
-// Print objects share a processing graph, but have independent final inputs.
-export function printOutputNodes(d){return [{id:d.printOutput?.id||'main',nodeId:'$output',name:d.printOutput?.name||d.name,source:d.output,toolSource:d.toolOutput,intro:d.printOutput?.intro},...(d.printOutputs||[]).map(output=>({...output,nodeId:`$output:${output.id}`}))]}
+// Older definitions omit printOutput and implicitly have a main output.
+// Explicit null represents a graph whose final Print output was deleted.
+export function printOutputNodes(d){if(d.printOutput===null)return [];return [{id:d.printOutput?.id||'main',nodeId:'$output',name:d.printOutput?.name||d.name,source:d.output,toolSource:d.toolOutput,intro:d.printOutput?.intro},...(d.printOutputs||[]).map(output=>({...output,nodeId:`$output:${output.id}`}))]}
 export const isPrintOutputNode=id=>id==='$output'||id?.startsWith('$output:');
 export function appendPrintOutput(d,base){
   const outputs=printOutputNodes(d),id=uniqueId('object',outputs.map(o=>o.id));
+  if(!outputs.length){
+    d.printOutput={id,name:base.name,...(base.intro?{intro:structuredClone(base.intro)}:{})};
+    d.output=base.source??null;
+    if(base.toolSource)d.toolOutput=base.toolSource;
+    return '$output';
+  }
   d.printOutputs??=[];
   d.printOutputs.push({id,name:base.name,source:base.source,...(base.toolSource?{toolSource:base.toolSource}:{}),...(base.intro?{intro:structuredClone(base.intro)}:{})});
   return `$output:${id}`;
@@ -117,7 +142,10 @@ export function addPrintOutput(raw,copyNode='$output'){
   return validatePipeline(d);
 }
 export function updatePrintOutput(raw,nodeId,changes){const d=validatePipeline(raw);if(nodeId==='$output'){d.printOutput={...d.printOutput,...changes};delete d.printOutput.source;delete d.printOutput.toolSource;if(Object.hasOwn(changes,'source'))d.output=changes.source;if(Object.hasOwn(changes,'toolSource')){if(changes.toolSource)d.toolOutput=changes.toolSource;else delete d.toolOutput}}else{const output=d.printOutputs?.find(o=>`$output:${o.id}`===nodeId);if(!output)throw new Error('Unknown Print output');Object.assign(output,changes);if(output.toolSource===null)delete output.toolSource}return validatePipeline(d)}
-export function removePrintOutput(raw,nodeId){const d=validatePipeline(raw);if(nodeId==='$output'){const next=d.printOutputs?.shift();if(!next)throw new Error('Keep at least one Print output');d.output=next.source;d.printOutput={id:next.id,name:next.name,...(next.intro?{intro:next.intro}:{})};if(next.toolSource)d.toolOutput=next.toolSource;else delete d.toolOutput;if(d.editor?.nodes?.[`$output:${next.id}`])d.editor.nodes.$output=d.editor.nodes[`$output:${next.id}`]}else{if(!d.printOutputs?.some(o=>`$output:${o.id}`===nodeId))throw new Error('Unknown Print output');d.printOutputs=d.printOutputs.filter(o=>`$output:${o.id}`!==nodeId)}return validatePipeline(d)}
+export function removePrintOutput(raw,nodeId){
+  if(!printOutputNodes(raw).some(output=>output.nodeId===nodeId))throw new Error('Unknown Print output');
+  return removeGraphNodes(raw,[nodeId]);
+}
 export function geometryDefinition(raw){
   const d=migrateDefinition(raw);for(const step of d.steps)if(step.operation==='stack')step.operation='layer-curves';
   const tools=d.steps.find(step=>step.id===d.output&&step.operation==='assign-tool');
@@ -130,9 +158,9 @@ export function emptyGeometryDefinition(){
 }
 export function validatePipeline(raw){
   if(raw?.programs!==undefined){if(!Array.isArray(raw.programs)||raw.programs.some(p=>p.code===undefined))throw new Error('Invalid code Component registry');checkedRecipes({...raw,recipes:raw.programs})}
-  if(raw?.recipes!==undefined){const d=checkedRecipes(raw);const expanded=validatePipeline(expandRecipes(d));d.inputs=expanded.inputs;return d}
+  if(raw?.recipes!==undefined){const d=checkedRecipes(raw);const expanded=validatePipeline(expandRecipes(d));d.inputs=expanded.inputs;if(d.printOutput===null){d.output=null;delete d.toolOutput}return d}
   if(!raw||raw.version!==2||raw.id!=='pipeline')throw new Error('Unsupported pipeline version');
-  const d=structuredClone(raw);validateEditorState(d.editor);if(d.printOutput!==undefined){if(!d.printOutput||typeof d.printOutput!=='object'||Array.isArray(d.printOutput)||d.printOutput.intro!==undefined&&(!d.printOutput.intro||typeof d.printOutput.intro!=='object'||Array.isArray(d.printOutput.intro)))throw new Error('Invalid Print output settings');printIntroSettings(d.printOutput)}
+  const d=structuredClone(raw);validateEditorState(d.editor);if(d.printOutput===null){d.output=null;delete d.toolOutput;if(d.printOutputs?.length)throw new Error('Invalid Print output settings')}else if(d.printOutput!==undefined){if(!d.printOutput||typeof d.printOutput!=='object'||Array.isArray(d.printOutput)||d.printOutput.intro!==undefined&&(!d.printOutput.intro||typeof d.printOutput.intro!=='object'||Array.isArray(d.printOutput.intro)))throw new Error('Invalid Print output settings');printIntroSettings(d.printOutput)}
   if(typeof d.name!=='string'||!d.name.trim()||d.name.length>120)throw new Error('Invalid generator name');
   if(!Array.isArray(d.inputs)||d.inputs.length>128||!Array.isArray(d.steps)||d.steps.length>256)throw new Error('Input / operation limit exceeded');
   if(d.inputs.some(input=>input.type==='curve'&&!input.cadBinding)){const removed=new Set(d.inputs.filter(input=>input.type==='curve'&&!input.cadBinding).map(input=>input.id));d.inputs=d.inputs.filter(input=>input.type!=='curve'||input.cadBinding);const removedRef=id=>typeof id==='string'&&(removed.has(id)||id.startsWith('input:')&&removed.has(id.slice(6)));for(const step of d.steps){if(step.source&&removedRef(step.source)){step.source=null;step.pendingInputs=true}for(const[key,value]of Object.entries(step.params||{}))if(Array.isArray(value)&&value.some(id=>removed.has(id))){step.params[key]=value.filter(id=>!removed.has(id));step.pendingInputs=true}}if(d.output&&removedRef(d.output))d.output=null;for(const output of d.printOutputs||[])if(output.source&&removedRef(output.source))output.source=null;}
@@ -228,11 +256,67 @@ export function detachComponent(raw,id){
 }
 export function componentGroup(definition,step){return step.group||operationSpec(definition,step)?.group||'Custom'}
 export function removeOperation(definition,id){
-  if(definition.printOutputs?.some(o=>o.source===id||o.toolSource===id))throw new Error('Reconnect Print output before removing this Component');
-  const d=structuredClone(definition),step=d.steps.find(s=>s.id===id);if(!step)throw new Error('Unknown Component');const dependents=d.steps.filter(s=>s.source===id||s.sources?.includes(id)||curveInputReferences(s,operationSpec(d,s)).includes(`step:${id}`));const upstream=step.source||step.sources?.[0];
-  if(dependents.length&&!upstream)throw new Error('Reconnect the downstream Components before removing this input');
-  for(const next of dependents){for(const[key,type]of Object.entries(operationSpec(d,next).params))if(type==='curves')next.params[key]=next.params[key].map(ref=>ref===`step:${id}`?upstream.startsWith('input:')?upstream.slice(6):`step:${upstream}`:ref);if(next.source===id)next.source=upstream;if(next.sources?.includes(id))next.sources=next.sources.map(source=>source===id?upstream:source)}
-  d.steps=d.steps.filter(s=>s.id!==id);if(d.toolOutput===id)delete d.toolOutput;if(d.output===id){d.output=upstream&&operationSpec(d,d.steps.find(s=>s.id===upstream))?.returns&&['paths','layers'].includes(operationSpec(d,d.steps.find(s=>s.id===upstream)).returns)?upstream:[...d.steps].reverse().find(s=>['paths','layers'].includes(operationSpec(d,s)?.returns))?.id}
+  if(!definition.steps.some(step=>step.id===id))throw new Error('Unknown Component');
+  return removeGraphNodes(definition,[id]);
+}
+
+export function removeGraphNodes(raw,ids){
+  const d=validatePipeline(raw),selected=new Set(ids);
+  const inputIds=new Set(d.inputs.map(input=>input.id));
+  const steps=d.steps.filter(step=>!selected.has(step.id));
+  for(const step of steps){
+    const spec=operationSpec(raw,step);
+    if(selected.has(step.source)){
+      if(OPERATIONS[step.operation]?.returns==='same')step.pendingSourceType=spec.returns;
+      if(spec.recipe&&spec.code===undefined){
+        const sourceType=geometrySourceType(raw,step.source);
+        if(isCurveType(sourceType))step.pendingSourceType=sourceType;
+      }
+      delete step.source;
+      step.pendingInputs=true;
+    }
+    if(step.sketch?.inputId&&selected.has('input:'+step.sketch.inputId)){
+      step.sketch={points:step.sketch.points};
+      step.pendingInputs=true;
+    }
+    if(step.sources?.some(id=>selected.has(id))){
+      step.sources=step.sources.filter(id=>!selected.has(id));
+      step.pendingInputs=true;
+    }
+    for(const [key,value] of Object.entries(step.params)){
+      if(spec.params[key]==='curves'){
+        const kept=value.filter(ref=>{
+          const node=ref.startsWith('step:')?ref.slice(5):inputIds.has(ref)?'input:'+ref:ref;
+          return !selected.has(node);
+        });
+        if(kept.length!==value.length){step.params[key]=kept;step.pendingInputs=true}
+      }else if(value?.input&&selected.has('input:'+value.input)){
+        step.params[key]=structuredClone(resolveValue(d,value));
+      }
+    }
+  }
+  d.steps=steps;
+  d.inputs=d.inputs.filter(input=>!selected.has('input:'+input.id));
+  if(selected.has(d.previewOutputId))delete d.previewOutputId;
+  const positions=d.editor?.nodes;
+  if(positions)for(const id of selected)delete positions[id];
+  if(d.printOutputs)d.printOutputs=d.printOutputs.filter(o=>!selected.has('$output:'+o.id));
+  if(selected.has('$output')){
+    const next=d.printOutputs?.shift();
+    d.printOutput=next?{id:next.id,name:next.name,...(next.intro?{intro:next.intro}:{})}:null;
+    d.output=next?.source??null;
+    if(next?.toolSource)d.toolOutput=next.toolSource;else delete d.toolOutput;
+    if(next&&positions?.['$output:'+next.id]){
+      positions.$output=positions['$output:'+next.id];
+      delete positions['$output:'+next.id];
+    }
+  }
+  if(selected.has(d.output))d.output=null;
+  if(selected.has(d.toolOutput))delete d.toolOutput;
+  for(const output of d.printOutputs||[]){
+    if(selected.has(output.source))output.source=null;
+    if(selected.has(output.toolSource))delete output.toolSource;
+  }
   return validatePipeline(d);
 }
 const curveClosed=points=>points.length>2&&Math.hypot(...points[0].map((value,axis)=>value-points.at(-1)[axis]))<1e-6;
@@ -341,7 +425,7 @@ export function executePipeline(raw,{sectionPoints,validateSection,sliceBrep,run
   return {id:output.id,name:output.name,paths};
   });
   if(objects.reduce((n,object)=>n+object.paths.reduce((total,path)=>total+path.points.length,0),0)>1000000)throw new Error('Print outputs exceed 1,000,000 points');
-  const paths=objects[0].paths;
+  const paths=objects[0]?.paths||[];
   const previewPoints=definition.previewOutputId&&operationSpec(definition,definition.steps.find(step=>step.id===definition.previewOutputId))?.returns==='points'?results.get(definition.previewOutputId):[];
   const attributes={};for(const[id,value]of results)if(Array.isArray(value)&&value.length&&value[0]?.points)attributes[id]=curveAttributes(value);
   return{definition,paths,objects,curveAttributes:attributes,previewPoints:previewPoints||[],previewValue:definition.previewOutputId?results.get(definition.previewOutputId):undefined,section:[],warnings};

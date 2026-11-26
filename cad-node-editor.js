@@ -154,14 +154,14 @@ export function initNodeEditor(host,api){
   document.addEventListener('keydown',event=>{
     if(document.body.dataset.workspaceMode!=='generate'||viewport.clientWidth<10||event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),.workspace-modes,.operation-context,.component-details-panel,#cadInputInspector')||document.querySelector('dialog[open],.modal-backdrop:not([hidden])'))return;
     const command=event.metaKey||event.ctrlKey,key=event.key.toLowerCase();let handled=true;
-    if(command&&key==='a'){selection=event.shiftKey?new Set():new Set(nodes.keys());paintSelection();viewport.focus({preventScroll:true})}
+    if(command&&key==='a'){selectedEdge=null;selection=event.shiftKey?new Set():new Set(nodes.keys());paintSelection();redraw();viewport.focus({preventScroll:true})}
     else if(command&&!event.altKey&&!event.shiftKey&&(key==='c'||key==='v')){
       try{handled=key==='c'?copySelection():pasteSelection()}catch(error){api.error(error.message)}
     }
     else if(command&&key==='z'){api.undo?.(event.shiftKey?1:-1)}
     else if(command&&(key==='k'||key==='f')){const r=viewport.getBoundingClientRect();viewport.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+20}))}
     else if(event.key==='Escape'){connecting=null;mouse=null;selectedEdge=null;selection.clear();paintSelection();notifyNavigation();hint.textContent='';redraw()}
-    else if(event.key==='Delete'||event.key==='Backspace'){try{if(selectedEdge){api.replace(disconnectGeometry(api.definition(),selectedEdge));selectedEdge=null}else if(selection.size){api.replace(removeGraphNodes(api.definition(),selection));selection.clear();paintSelection()}else handled=false}catch(error){api.error(error.message)}}
+    else if(event.key==='Delete'||event.key==='Backspace'){try{if(selectedEdge){api.replace(disconnectGeometry(api.definition(),selectedEdge));selectedEdge=null}else if(selection.size){api.replace(removeGraphNodes(api.definition(),selection),{recordImmediately:true});selection.clear();paintSelection()}else handled=false}catch(error){api.error(error.message)}}
     else if(!command&&key==='f')fit(event.shiftKey);
     else if(key==='+'||key==='=')zoomAtCenter(1.15);
     else if(key==='-')zoomAtCenter(1/1.15);

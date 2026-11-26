@@ -19,7 +19,7 @@ test('multiple Print outputs independently name, wire and assign tools/intro to 
 });
 test('removing primary output promotes stable object identity, name, wiring and layout',()=>{
  let d=addPrintOutput(base());const second=printOutputNodes(d)[1];d=updatePrintOutput(d,second.nodeId,{name:'Remain'});d.editor={nodes:{'$output':{x:10,y:20},[second.nodeId]:{x:100,y:200}}};
- d=removeGraphNodes(d,['$output']);assert.equal(printOutputNodes(d).length,1);assert.equal(printOutputNodes(d)[0].id,second.id);assert.equal(printOutputNodes(d)[0].name,'Remain');assert.deepEqual(d.editor.nodes.$output,{x:100,y:200});assert.throws(()=>removePrintOutput(d,'$output'),/at least one/);
+ d=removeGraphNodes(d,['$output']);assert.equal(printOutputNodes(d).length,1);assert.equal(printOutputNodes(d)[0].id,second.id);assert.equal(printOutputNodes(d)[0].name,'Remain');assert.deepEqual(d.editor.nodes.$output,{x:100,y:200});const empty=removePrintOutput(d,'$output');assert.deepEqual(generateCad(empty).objects,[]);assert.deepEqual(printOutputNodes(JSON.parse(JSON.stringify(empty))),[]);assert.equal(printOutputNodes(addPrintOutput(empty))[0].source,null);
 });
 test('invalid output identities, tool types and missing geometry are rejected',()=>{
  const d=addPrintOutput(base()),second=printOutputNodes(d)[1];assert.throws(()=>updatePrintOutput(d,second.nodeId,{name:''}),/Invalid Print/);assert.throws(()=>updatePrintOutput(d,second.nodeId,{source:'missing'}),/Invalid Print/);assert.throws(()=>updatePrintOutput(d,second.nodeId,{toolSource:'stack'}),/Tool input/);d.printOutputs[0].id='main';assert.throws(()=>validateDefinition(d),/Invalid Print/);

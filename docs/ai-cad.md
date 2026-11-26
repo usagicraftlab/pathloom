@@ -459,7 +459,8 @@ caches are bounded. The kernel and final path validation are unchanged.
 Add Component → Toolpath → Print output adds another printer node. A printer
 node’s context menu can duplicate or remove it; double-click opens Object name
 and that object’s intro-line settings. Connect Shape and Tool assignment
-independently for each object. Keep at least one Print output.
+independently for each object. Removing the last Print output leaves the graph
+editable. Add a Print output again to connect printable geometry.
 
 All output nodes share one processing graph evaluated once. Each output becomes
 an object in Print Settings, with its own placement, instances, tool overrides
