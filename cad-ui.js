@@ -152,7 +152,7 @@ export function initCad(api){
   $('cadLibraryLoad').addEventListener('click',()=>useLibraryEntry($('cadLibrary').value));
   const addMenu=document.createElement('div');addMenu.className='operation-context add-node-menu';addMenu.hidden=true;addMenu.setAttribute('aria-label','Add Component menu');document.body.append(addMenu);
   function closeAddMenu(){if(addMenu.querySelector('.ai-component-card'))document.dispatchEvent(new CustomEvent('pathloom:ai-dismiss'));addMenu.hidden=true}
-  function createWithAi(create,host){if(!host.hidden){document.dispatchEvent(new CustomEvent('pathloom:ai-dismiss'));host.hidden=true;create.setAttribute('aria-expanded','false');return}setMode('generate');create.setAttribute('aria-expanded','true');chat?.newComponent(undefined,host)}
+  function createWithAi(create,host){if(!host.hidden){document.dispatchEvent(new CustomEvent('pathloom:ai-dismiss'));host.hidden=true;create.setAttribute('aria-expanded','false');return}create.setAttribute('aria-expanded','true');chat?.newComponent(undefined,host)}
   document.addEventListener('pathloom:ai-inline-close',event=>{const host=event.detail?.host;if(addMenu.contains(host))host.previousElementSibling?.setAttribute('aria-expanded','false')});
   function showAddMenu(event){
     if(workspaceMode!=='generate'||event.defaultPrevented||event.target.closest('.graph-node,.node-toolbar,.node-port,.node-wire,.operation-shell,button,input,textarea,select,summary,a,form,details'))return;

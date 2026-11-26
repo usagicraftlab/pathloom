@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {ensurePrintableGenerator} from './helpers/generator.mjs';
 
-async function start(page,{failure=false,delay=150}={}){
+async function start(page,{failure=false,delay=150,printable=true}={}){
   await page.addInitScript(({failure,delay})=>{
     window.__audit={calls:[],saved:null,failure,delay};
     const post=Worker.prototype.postMessage;
@@ -34,7 +34,7 @@ async function start(page,{failure=false,delay=150}={}){
   },{failure,delay});
   await page.goto('/');
   await page.waitForFunction(()=>window.Pathloom&&window.PathloomCad);
-  await ensurePrintableGenerator(page);
+  if(printable)await ensurePrintableGenerator(page);
 }
 
 test('initial workspace exports without changing layer height; all imports enforce bed Z',async({page})=>{
@@ -64,6 +64,22 @@ test('canvas prompt visibly creates a detached component at the requested positi
   page.on('dialog',dialog=>dialog.accept());await page.evaluate(()=>document.querySelector('#projectOpen').click());
   await expect(page.locator('#cadStatus')).toContainText('layers');await expect(page.locator('[data-step-id="ai-test-move"]')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('empty generation graph accepts instructions for a new AI component',async({page})=>{
+  await start(page,{printable:false});
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-mode','generate');
+  const viewport=page.locator('.node-viewport');
+  await expect(viewport.locator('[data-step-id]')).toHaveCount(0);
+  const bounds=await viewport.boundingBox();
+  await page.mouse.dblclick(bounds.x+bounds.width-12,bounds.y+bounds.height-12);
+  const menu=page.getByLabel('Add Component menu',{exact:true});
+  await menu.getByRole('button',{name:'Create new component',exact:true}).click();
+  await expect(menu).toBeVisible();
+  const prompt=menu.getByRole('textbox',{name:'Component instructions'});
+  await expect(prompt).toBeFocused();
+  await prompt.fill('新規コンポーネントを作成');
+  await expect(menu.getByRole('button',{name:'生成する',exact:true})).toBeEnabled();
 });
 
 test('blank-canvas left click stays idle and double-click Create new component expands the prompt inline',async({page})=>{
