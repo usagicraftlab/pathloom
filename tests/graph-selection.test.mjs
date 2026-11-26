@@ -45,13 +45,17 @@ test('curve lists distinguish explicit step references and legacy IDs from same-
   assert.deepEqual(generateCad(next).paths,[]);
 });
 
-test('all components, all inputs and every Print output can be removed together',()=>{
+test('bulk deletion rejects all outputs atomically but allows deleting every input and step',()=>{
   const d=addPrintOutput(base());
-  const ids=[...d.steps.map(s=>s.id),...d.inputs.map(i=>'input:'+i.id),...printOutputNodes(d).map(o=>o.nodeId)];
-  const next=removeGraphNodes(d,ids);
+  const ids=[...d.steps.map(s=>s.id),...d.inputs.map(i=>'input:'+i.id)];
+  const [primary,secondary]=printOutputNodes(d),before=structuredClone(d);
+  assert.throws(()=>removeGraphNodes(d,[secondary.nodeId,...ids,primary.nodeId]),/Keep at least one Print output/);
+  assert.deepEqual(d,before);
+  const next=removeGraphNodes(d,[...ids,secondary.nodeId]);
   assert.deepEqual(next.steps,[]);
   assert.deepEqual(next.inputs,[]);
-  assert.deepEqual(generateCad(next).objects,[]);
+  assert.deepEqual(printOutputNodes(next).map(output=>output.id),[primary.id]);
+  assert.deepEqual(generateCad(next).objects[0].paths,[]);
   assert.deepEqual(geometryEdges(next),[]);
 });
 

@@ -1,4 +1,5 @@
 // Only this envelope crosses the AI boundary. CAD payloads stay in the vault.
+import {LAST_PRINT_OUTPUT_ERROR} from './cad-pipeline.js';
 const clone=value=>structuredClone(value);
 const CAD_FIELDS=['meshes','brep','faces','kernel','curve'];
 const size=value=>new TextEncoder().encode(JSON.stringify(value)).length;
@@ -54,6 +55,7 @@ export function createDesignEnvelope(raw,{maxBytes=140000}={}){
   function hydrate(candidate){
     const next=candidate?.format==='pathloom-design-patch'?applyPatch(baseline,candidate):clone(candidate);
     if(!next||!Array.isArray(next.inputs))throw new Error('AI returned an invalid design');
+    if(baseline.printOutput!==null && next.printOutput===null)throw new Error(LAST_PRINT_OUTPUT_ERROR);
     for(const input of next.inputs){if(input.cadBinding&&!input.geometryRef)throw new Error('AI must preserve a local CAD binding reference; create CAD bindings in the CAD workspace');if(input.type!=='surface'&&!input.cadBinding&&!input.geometryRef)continue;
       if(CAD_FIELDS.some(key=>Object.hasOwn(input,key))&&!(input.meshes?.length===0&&!input.brep&&!input.faces&&!input.kernel))throw new Error('AI must reference local CAD geometry, not return CAD payloads');
       if(input.geometryRef!==undefined){const original=assets.get(input.geometryRef);if(!original||original.type!==input.type)throw new Error('Unknown local geometry reference');if(original.cadBinding)input.cadBinding=clone(original.cadBinding);else delete input.cadBinding;for(const key of CAD_FIELDS){if(Object.hasOwn(original,key))input[key]=clone(original[key]);else delete input[key]}}

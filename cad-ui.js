@@ -349,7 +349,19 @@ export function initCad(api){
   });
   projectRecoveryDialog.addEventListener('click',async event=>{const choice=event.target.dataset.projectRecovery;if(!choice)return;try{if(choice==='restore'){if(projectRecoveryCandidate?.kind!=='project')throw new Error('Unsupported recovery candidate');projectRecoveryDialog.close();if(projectRecoveryCandidate.candidate.mode==='read-only')enterReadOnly(projectRecoveryCandidate.candidate,'Recovery candidate',true);else{await applyProject(projectRecoveryCandidate.candidate.project);await invoke('project_recovery',{discard:true});projectRecoveryCandidate=null;projectRecoveryPending=false}}if(choice==='discard'){await invoke('project_recovery',{discard:true});projectRecoveryCandidate=null;projectRecoveryPending=false;projectRecoveryDialog.close()}if(choice==='later')projectRecoveryDialog.close();if(choice!=='later')queueProjectRecovery()}catch(error){api.toast(error.message,'error')}});
   setTimeout(checkProjectRecovery,0);setInterval(queueProjectRecovery,10000);document.addEventListener('change',queueProjectRecovery);document.addEventListener('pathloom:rhino-bindings-restored',queueProjectRecovery);document.addEventListener('pathloom:cad-recovery-state',event=>{legacyCadRecoveryPending=event.detail.pending;if(!legacyCadRecoveryPending)queueProjectRecovery()});
-  document.addEventListener('pathloom:source-removed',event=>{const removed=event.detail;if((removed?.generatorGroup||removed?.liveSource)!==generatorKey)return;const sibling=api.sources().find(s=>s.id!==removed.sourceId&&(s.generatorGroup||s.liveSource)===generatorKey);if(sibling&&removed.generatorOutputId){const output=printOutputNodes(definition).find(o=>o.id===removed.generatorOutputId);sourceId=sibling.id;if(output)replace(removePrintOutput(definition,output.nodeId))}else{chat?.cancel();cancelJob();sourceId=null;disposeInputs();status('Generated object deleted')}});
+  document.addEventListener('pathloom:source-removed',event=>{
+    const removed=event.detail;
+    if((removed?.generatorGroup||removed?.liveSource)!==generatorKey)return;
+    const sibling=api.sources().find(s=>s.id!==removed.sourceId&&(s.generatorGroup||s.liveSource)===generatorKey);
+    if(sibling&&removed.generatorOutputId){
+      const output=printOutputNodes(definition).find(o=>o.id===removed.generatorOutputId);
+      sourceId=sibling.id;
+      if(output){
+        try{replace(removePrintOutput(definition,output.nodeId))}
+        catch(error){api.toast(error.message,'error')}
+      }
+    }else{chat?.cancel();cancelJob();sourceId=null;disposeInputs();status('Generated object deleted')}
+  });
   async function saveAiRecipes(snapshot,before){
     let next=[...library];const updates=[];
     for(const step of snapshot.steps){

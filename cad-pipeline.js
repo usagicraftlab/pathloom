@@ -123,6 +123,7 @@ export function migrateDefinition(legacy){
   ],output:'tools'};
 }
 // Older definitions omit printOutput and implicitly have a main output.
+export const LAST_PRINT_OUTPUT_ERROR='Keep at least one Print output';
 // Explicit null represents a graph whose final Print output was deleted.
 export function printOutputNodes(d){if(d.printOutput===null)return [];return [{id:d.printOutput?.id||'main',nodeId:'$output',name:d.printOutput?.name||d.name,source:d.output,toolSource:d.toolOutput,intro:d.printOutput?.intro},...(d.printOutputs||[]).map(output=>({...output,nodeId:`$output:${output.id}`}))]}
 export const isPrintOutputNode=id=>id==='$output'||id?.startsWith('$output:');
@@ -265,6 +266,8 @@ export function removeOperation(definition,id){
 
 export function removeGraphNodes(raw,ids){
   const d=validatePipeline(raw),selected=new Set(ids);
+  const outputs=printOutputNodes(d);
+  if(outputs.length && outputs.every(output=>selected.has(output.nodeId)))throw new Error(LAST_PRINT_OUTPUT_ERROR);
   const inputIds=new Set(d.inputs.map(input=>input.id));
   const steps=d.steps.filter(step=>!selected.has(step.id));
   for(const step of steps){

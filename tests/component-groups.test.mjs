@@ -30,5 +30,6 @@ test('delete cleans memberships, promotion follows output identity, paste leaves
   const remaining = removeGraphNodes(pasted,[step,'$output']);
   assert.deepEqual(remaining.editor.componentGroups[0].members,[outputs[1]]);
   assert.equal(outlineComponents(remaining).at(-1).id,outputs[1]);
-  assert.deepEqual(removeGraphNodes(remaining,['$output']).editor.componentGroups[0].members,[]);
+  assert.throws(() => removeGraphNodes(remaining,['$output']), /Keep at least one Print output/);
+  assert.deepEqual(remaining.editor.componentGroups[0].members,[outputs[1]]);
 });
