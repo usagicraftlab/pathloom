@@ -42,9 +42,20 @@ export function initCad(api){
   const localErrors=document.createElement('details');localErrors.className='generation-error-details';localErrors.hidden=true;localErrors.innerHTML='<summary>エラーの詳細</summary><pre></pre><button type="button" class="generation-cad-repair">CAD履歴で修復箇所を表示</button>';$('cadStatus').after(localErrors);const repairButton=localErrors.querySelector('.generation-cad-repair');
   const status=message=>{$('cadStatus').textContent=message;if(!generationError||generationError==='Recalculating…')localErrors.hidden=true};
   const invoke=(command,args={})=>{if(!window.__TAURI__?.core?.invoke)throw new Error('This action requires Pathloom Desktop');return window.__TAURI__.core.invoke(command,args)};
-  let inputDrawState=null,inputDrawFrame=null;
+  let inputDrawState=null,inputDrawFrame=null,sketchOverlay=null;
+  function redrawSketch(){
+    if(!sketchOverlay)return;
+    for(const child of [...sketchOverlay.children]){
+      child.geometry.dispose();
+      child.material.dispose();
+      sketchOverlay.remove(child);
+    }
+    const {THREE,dirty}=api.preview();
+    faceSketch.draw(THREE,sketchOverlay);
+    dirty();
+  }
   function scheduleDrawInputs(){if(inputDrawFrame===null)inputDrawFrame=requestAnimationFrame(()=>{inputDrawFrame=null;drawInputs()})}
-  function disposeInputs(){inputDrawState=null;if(!inputsGroup)return;api.preview().scene?.remove(inputsGroup);inputsGroup.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});inputsGroup=null}
+  function disposeInputs(){inputDrawState=null;if(!inputsGroup)return;api.preview().scene?.remove(inputsGroup);inputsGroup.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});inputsGroup=null;sketchOverlay=null}
   function drawInputs(){
     const {THREE,scene,dirty}=api.preview();if(!THREE||!scene)return;
     const placement=api.placement(sourceId),state=[scene,sourceId,placement.x,placement.y,placement.rotation,$('cadShowInputs').checked,inputUi?.selectedId(),inputUi?.surfaceSelectionId(),...(faceSketch?.cacheState()||[])];
@@ -62,7 +73,8 @@ export function initCad(api){
         const point=new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...input.value)]),new THREE.PointsMaterial({color,size:selected?11:7,sizeAttenuation:false,depthTest:false}));point.renderOrder=22;inputsGroup.add(point);
       }
     }
-    faceSketch?.draw(THREE,inputsGroup);
+    sketchOverlay=new THREE.Group();inputsGroup.add(sketchOverlay);
+    faceSketch?.draw(THREE,sketchOverlay);
     scene.add(inputsGroup);gizmo?.refresh();dirty();
   }
   function render(){ $('cadName').value=definition.name;inputUi?.refresh(); }
@@ -113,7 +125,10 @@ export function initCad(api){
   }
   let pointPick=null;
   inputUi=initInputUi({pickPoint(target){pointPick=target;status('生成プレビューで位置をクリック（Escで取消）')},cancelPick(){pointPick=null;faceSketch?.cancel();gizmo?.refresh()},curveAttributes:()=>pending?{}:curveDataAttributes,definition:()=>definition,saveComponent:id=>openComponentSave(id),isSavedComponent:step=>isSavedComponent(step),layoutChanged:updateEditor,navigateBindings,editWithAi:id=>{setMode('generate');chat?.editStep(id)},previewStep,previewStepId:()=>selectedStep,sourceId:()=>sourceId,replace,changed:queueGenerate,redraw:drawInputs,visibilityChanged:input=>api.setInputVisibility(sourceId,input.id,input.visible),error:message=>api.toast(message,'error'),toast:message=>api.toast(message),printSettings:api.printSettings,printLinks:api.printLinks,setPrintLink:(target,key,on)=>api.setPrintLink(target,sourceId,key,on)});
-  faceSketch=initFaceSketchController({canvas:api.preview().canvas,definition:()=>definition,inputUi,status:(message,kind)=>kind==='error'?api.toast(message,'error'):status(message),redraw:drawInputs});
+  faceSketch=initFaceSketchController({canvas:api.preview().canvas,definition:()=>definition,inputUi,
+    dragView:()=>!pointPick&&workspaceMode!=='output'&&workspaceMode!=='model'&&inputsGroup?.visible
+      ? {...api.preview(),group:inputsGroup} : null,
+    pickFace:pickCadFace,redrawSketch,status:(message,kind)=>kind==='error'?api.toast(message,'error'):status(message),redraw:drawInputs});
   document.addEventListener('pathloom:cad-selection-navigation',event=>inputUi.highlightCadBindings(event.detail.bindingIds||[]));
   function syncPrintInputs(recalculate=true){const values=api.printSettings();let changed=false;for(const input of definition.inputs)if(input.printSetting&&Number.isFinite(values[input.printSetting])&&input.value!==values[input.printSetting]){input.value=values[input.printSetting];input.min=Math.min(input.min,input.value);input.max=Math.max(input.max,input.value);changed=true}if(changed){inputUi.syncValues();if(recalculate)queueGenerate()}return changed}
   document.addEventListener('input',event=>{if(Object.hasOwn(api.printSettings(),event.target.id))syncPrintInputs()});document.addEventListener('pathloom:print-links-changed',()=>syncPrintInputs());
@@ -138,11 +153,30 @@ export function initCad(api){
   },true);
   gizmo=initCadGizmo({preview:api.preview,error:message=>api.toast(message,'error'),selection(){if(workspaceMode==='model'||workspaceMode==='output'||!inputsGroup?.visible)return null;const ids=inputUi.surfaceSelectionIds(),items=ids.map(id=>{const input=definition.inputs.find(i=>i.id===id);return input?.brep&&!input.cadBinding&&!input.liveSource?{id,data:input.brep.data,faces:new Set(inputUi.selectedFaces(id)||[])}:null}).filter(Boolean);if(!items.length||items.length!==ids.length||items.some(item=>parameterMode(definition,'input:'+item.id,'value')==='numeric'))return null;return{items,faceSets:new Map(items.map(item=>[item.id,item.faces])),objects:inputsGroup.children.filter(n=>items.some(item=>item.id===n.userData.inputId))}},async commit(target,offset){const rotation=-api.placement(sourceId).rotation*Math.PI/180;const local=[offset[0]*Math.cos(rotation)-offset[1]*Math.sin(rotation),offset[0]*Math.sin(rotation)+offset[1]*Math.cos(rotation),offset[2]];await inputUi.transformSurface(target,local)}});
   document.addEventListener('pathloom:geometry-selection',event=>{if(event.detail.owner!=='inputs')inputUi.clearSurfaceSelection()});
-  function pickCadFace(event){const {THREE,camera}=api.preview();if(!THREE||!camera||!inputsGroup?.visible)return null;const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2),camera);return ray.intersectObject(inputsGroup,true).find(hit=>hit.object.userData.triangleFaces)}
+  function pickCadFace(event){const {THREE,camera}=api.preview();if(!THREE||!camera||!inputsGroup?.visible)return null;const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2),camera);inputsGroup.updateWorldMatrix(true,true);return ray.intersectObjects(inputsGroup.children.filter(node=>node.userData.triangleFaces),false)[0]}
   initFaceRangeSelection({preview:api.preview,enabled:()=>workspaceMode!=='model'&&workspaceMode!=='output'&&inputsGroup?.visible&&!gizmo.isBusy(),objects:()=>inputsGroup?.children.filter(n=>n.userData.inputId&&definition.inputs.find(input=>input.id===n.userData.inputId)?.brep)||[],click(event){const hit=pickCadFace(event);if(hit){document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));inputUi.selectFace(event,hit.object.userData.inputId,hit.object.userData.triangleFaces[hit.faceIndex])}},select(selection){document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));inputUi.selectFacesInRange(selection)}});
   let facePick=null;
   canvas.addEventListener('pointerdown',event=>{facePick=event.button===0?[event.clientX,event.clientY]:null});
-  canvas.addEventListener('pointerup',event=>{if(!facePick||Math.hypot(event.clientX-facePick[0],event.clientY-facePick[1])>4)return;facePick=null;if(workspaceMode==='model'||workspaceMode==='output'||gizmo.isBusy())return;const {THREE,camera}=api.preview();if(!THREE||!camera)return;if(faceSketch?.handleWorkplanePointer(event,{THREE,camera,canvas,placement:api.placement(sourceId)})){selectionStart=null;return}if(!inputsGroup?.visible){if(faceSketch?.isActive())faceSketch.handleHit(null);return}const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2),camera);const hit=ray.intersectObject(inputsGroup,true).find(hit=>hit.object.userData.triangleFaces);if(faceSketch?.handleHit(hit,event,{THREE,camera,canvas})){selectionStart=null;return}if(hit){document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));const data=hit.object.userData;if(event.metaKey&&event.shiftKey)inputUi.selectFace(event,data.inputId,data.triangleFaces[hit.faceIndex]);else inputUi.selectSurface(data.inputId);selectionStart=null;drawInputs()}else if(!event.metaKey&&!event.shiftKey)inputUi.clearSurfaceSelection()});
+  canvas.addEventListener('pointerup',event=>{
+    const start=facePick;facePick=null;
+    if(start&&Math.hypot(event.clientX-start[0],event.clientY-start[1])<=4)handlePreviewClick(event);
+  });
+  function handlePreviewClick(event){
+    if(workspaceMode==='model'||workspaceMode==='output'||gizmo.isBusy())return;
+    const {THREE,camera}=api.preview();
+    if(!THREE||!camera)return;
+    if(faceSketch?.handleWorkplanePointer(event,{THREE,camera,group:inputsGroup})){selectionStart=null;return}
+    if(!inputsGroup?.visible){if(faceSketch?.isActive())faceSketch.handleHit(null);return}
+    const hit=pickCadFace(event);
+    if(faceSketch?.handleHit(hit,event,{THREE,camera,canvas})){selectionStart=null;return}
+    if(hit){
+      document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));
+      const data=hit.object.userData;
+      if(event.metaKey&&event.shiftKey)inputUi.selectFace(event,data.inputId,data.triangleFaces[hit.faceIndex]);
+      else inputUi.selectSurface(data.inputId);
+      selectionStart=null;drawInputs();
+    }else if(!event.metaKey&&!event.shiftKey)inputUi.clearSurfaceSelection();
+  }
   canvas.addEventListener('pointerdown',event=>{
     if(event.button!==0||workspaceMode==='output'||workspaceMode==='model'||!$('cadShowInputs').checked)return;const {THREE,camera}=api.preview();if(!THREE||!camera)return;const rect=canvas.getBoundingClientRect(),placement=api.placement(sourceId),a=placement.rotation*Math.PI/180;let nearest=14;drag=null;
     for(const input of definition.inputs.filter(input=>input.visible&&input.exposed===true)){
