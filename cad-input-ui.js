@@ -1,3 +1,4 @@
+import {isGeometryParameter,parameterMode,withParameterMode} from './cad/parameter-modes.js';
 import {printIntroSettings} from './print-intro.js';
 import {validateCodeDefinition} from './cad-worker-client.js';
 import {chooseStepShape,moveStepFaces,restoreStepShape} from './step-import.js';
@@ -13,7 +14,7 @@ function unboundSketchPoints(step){
 export function parseNumbers(text){const values=text.replace(/[\[\]]/g,'').split(/[\s,;]+/).filter(Boolean).map(Number);if(!values.length||values.length>256||values.some(v=>!Number.isFinite(v)))throw new Error('Enter a finite number list, separated by commas');return values}
 function option(value,text){const node=document.createElement('option');node.value=value;node.textContent=text;return node}
 export function initInputUi(api){
-  const nodeEditor=initNodeEditor($('cadSteps'),{definition:api.definition,replace:api.replace,error:api.error,layoutChanged:api.layoutChanged,navigateBindings:api.navigateBindings,inspectInput:(event,id)=>context(event,id),inspectOutput,undo:direction=>$(direction<0?'cadUndo':'cadRedo').click()});
+  const nodeEditor=initNodeEditor($('cadSteps'),{pointModeSwitch:input=>modeSwitch('input:'+input.id,'value',input.name),definition:api.definition,replace:api.replace,error:api.error,layoutChanged:api.layoutChanged,navigateBindings:api.navigateBindings,inspectInput:(event,id)=>context(event,id),inspectOutput,undo:direction=>$(direction<0?'cadUndo':'cadRedo').click()});
   const faceSelection=new Map();let surfaceId=null;
   let selectedId='section';const parameterCards=new Map();const groupOpen=new Map(),stepOpen=new Map();
   const componentDetails=document.createElement('aside');componentDetails.className='cad-panel component-details-panel';componentDetails.hidden=true;let outputOpen=false;componentDetails.setAttribute('aria-label','Component parameters');document.body.append(componentDetails);
@@ -60,6 +61,27 @@ export function initInputUi(api){
   document.addEventListener('pointerdown',event=>{if(!inspector.contains(event.target)&&!inspector.classList.contains('step-editor'))closeMenu()});document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu()});
   function openSurfaceEditor(id){links.replaceChildren();choose(id);inspector.hidden=false;inspector.classList.add('step-editor');inspector.style.left='';inspector.style.top='';inspector.style.maxHeight='';for(const detail of inspector.querySelectorAll('details'))detail.open=true}
   function context(event,id){links.replaceChildren();event.preventDefault();choose(id);if(selected()?.type==='surface'){openSurfaceEditor(id);return}inspector.classList.remove('step-editor');inspector.hidden=false;inspector.style.left=Math.max(8,Math.min(event.clientX,innerWidth-300))+'px';inspector.style.top=Math.max(8,Math.min(event.clientY,innerHeight-400))+'px';inspector.style.maxHeight=(innerHeight-parseFloat(inspector.style.top)-12)+'px';for(const detail of inspector.querySelectorAll('details'))detail.open=true}
+  function modeSwitch(node,key,label,onManual){
+    const group=document.createElement('div'),d=api.definition();
+    group.className='geometry-mode';
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',label+' 入力モード');
+    for(const [mode,text] of [['manual','手操作'],['numeric','数値']]){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=text;
+      button.setAttribute('aria-pressed',String(parameterMode(d,node,key)===mode));
+      button.onclick=()=>{
+        api.layoutChanged(withParameterMode(d,node,key,mode),true);
+        api.cancelPick();
+        refresh();
+        api.redraw();
+        if(mode==='manual')onManual?.();
+      };
+      group.append(button);
+    }
+    return group;
+  }
   function renderList(){
     const host=$('cadInputList'),d=api.definition();host.replaceChildren();
     const shown=d.inputs.filter(input=>['number','list'].includes(input.type)&&input.exposed===true);const groups=[...new Set(shown.map(input=>input.group||'Inputs'))];
@@ -78,12 +100,13 @@ export function initInputUi(api){
   const faceEditor=document.createElement('div');faceEditor.className='cad-face-editor';stepSettings.append(faceEditor);
   function renderFaceEditor(input){
     faceEditor.replaceChildren();if(input.type!=='surface')return;
+    const mode=parameterMode(api.definition(),'input:'+input.id,'value');
     const title=document.createElement('strong');title.textContent='STEP編集';faceEditor.append(title);
     const selectedFaces=faceSelection.get(input.id)||new Set(),info=document.createElement('p');info.className='step-edit-target';info.textContent=selectedFaces.size?`${selectedFaces.size}面を編集`:'形状全体を編集';faceEditor.append(info);
     const summary=document.createElement('p');summary.className='hint';summary.textContent=input.brep?`${input.faces.length}面 · 編集 ${input.brep.history.length}件 · 元のSTEPを保持`:'表示用メッシュのみ · 編集可能なSTEPを再読込してください';faceEditor.append(summary);
-    const hint=document.createElement('p');hint.className='hint';hint.textContent=(input.liveSource?'Rhino更新時はローカル編集が置き換わります。 ':'')+'形状をクリックすると全体、⌘⇧クリックで面を選択。XYZ矢印のドラッグ、または数値で移動できます。';faceEditor.append(hint);
+    const hint=document.createElement('p');hint.className='hint';hint.textContent=(input.liveSource?'Rhino更新時はローカル編集が置き換わります。 ':'')+'形状をクリックすると全体、⌘⇧クリックで面を選択。'+(mode==='manual'?'XYZ矢印をドラッグして移動。':mode==='numeric'?'XYZの移動量を入力。':'XYZ矢印のドラッグ、または数値で移動できます。');faceEditor.append(hint);
     const fields=document.createElement('div');fields.className='step-offset-fields';const offsets=[];
-    for(const axis of ['X','Y','Z']){const label=document.createElement('label'),name=document.createElement('span'),field=document.createElement('input');name.textContent=axis;field.type='number';field.step='.1';field.value='0';field.setAttribute('aria-label',`${axis} 移動量 mm`);label.append(name,field);fields.append(label);offsets.push(field)}faceEditor.append(fields);
+    for(const axis of ['X','Y','Z']){const label=document.createElement('label'),name=document.createElement('span'),field=document.createElement('input');name.textContent=axis;field.type='number';field.step='.1';field.value='0';field.setAttribute('aria-label',`${axis} 移動量 mm`);label.append(name,field);fields.append(label);offsets.push(field)}if(mode!=='manual')faceEditor.append(fields);
     const status=document.createElement('p');status.className='hint';status.setAttribute('role','status');faceEditor.append(status);
     const actions=document.createElement('div');actions.className='step-edit-actions';
     const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='移動を適用';
@@ -96,7 +119,8 @@ export function initInputUi(api){
     async function restore(count,message){for(const node of [apply,clear,undo,reset])node.disabled=true;status.textContent='元のSTEPから再構築しています…';try{const result=await restoreStepShape(input,count),next=structuredClone(api.definition()),current=next.inputs.find(item=>item.id===input.id);remapFaceSketches(next,input,result);Object.assign(current,{brep:result.brep,faces:result.faces,meshes:result.meshes,kernel:result.kernel});faceSelection.delete(input.id);surfaceId=input.id;api.replace(next);status.textContent=message}catch(error){status.textContent=error.message;api.error(error.message)}}
     undo.addEventListener('click',()=>restore(input.brep.history.length-1,'最後の編集を取り消しました。'));
     reset.addEventListener('click',()=>restore(0,'元のSTEPに戻しました。'));
-    actions.append(apply,clear,undo,reset);faceEditor.append(actions);
+    if(mode!=='manual')actions.append(apply);
+    actions.append(clear,undo,reset);faceEditor.append(actions);
   }
   async function transformSurface(target,offset){
     const items=target.items||[target],results=await Promise.all(items.map(async item=>{const input=api.definition().inputs.find(i=>i.id===item.id);if(input?.cadBinding)throw new Error('CADに接続した形状はCAD工程で編集してください');if(!input?.brep||input.brep.data!==item.data)throw new Error('CAD input changed; select it again');return{item,input,result:await moveStepFaces(input,[...item.faces],offset,!item.faces.size||item.faces.size===input.faces.length)}}));
@@ -117,6 +141,20 @@ export function initInputUi(api){
     $('cadPointSettings').hidden=input.type!=='point';$('cadListSettings').hidden=input.type!=='list';$('cadNumberRange').hidden=input.type!=='number';
     liveField.hidden=!input.liveSource;liveSource.value=input.liveSource||'';chooseStep.hidden=!!input.liveSource;stepSettings.hidden=input.type!=='surface';stepFilename.textContent=input.type==='surface'?input.filename:'';renderFaceEditor(input);
     $('cadParameters').replaceChildren();
+    const editablePoint=input.type==='point'&&!input.cadBinding;
+    const editableSurface=input.type==='surface'&&input.brep&&!input.liveSource&&!input.cadBinding;
+    if(editablePoint||editableSurface){
+      const node='input:'+input.id;
+      $('cadParameters').append(modeSwitch(node,'value',input.name,()=>{
+        if(editableSurface){if(surfaceId!==input.id)faceSelection.clear();surfaceId=input.id;api.redraw()}
+      }));
+      if(editablePoint&&parameterMode(api.definition(),node,'value')==='manual'){
+        $('cadPointSettings').hidden=true;
+        const hint=document.createElement('small');
+        hint.textContent='3D表示をオンにして、生成プレビューの点をドラッグ';
+        $('cadParameters').append(hint);
+      }
+    }
     if(input.type==='number'){
       for(const key of ['min','max','step','unit'])$('cadNumber'+key).value=input[key]||'';
     }
@@ -157,13 +195,41 @@ export function initInputUi(api){
       const label=document.createElement('label');label.className='stage-toggle';label.title='Show through this Component';const check=document.createElement('input');check.type='checkbox';check.checked=api.previewStepId?.()===step.id;check.setAttribute('aria-label',`Show through ${step.id}`);check.addEventListener('change',()=>api.previewStep(check.checked?step.id:null));label.append(check);const actions=document.createElement('button');actions.type='button';actions.textContent='⋯';actions.title='Component actions';actions.setAttribute('aria-label','Component actions');actions.addEventListener('click',event=>showOperationMenu(step,event));heading.append(title,label,actions);card.append(heading);
       const details=document.createElement('div');parameterCards.set(step.id,details);details.className='operation-card';details.open=stepOpen.get(step.id)===true;details.hidden=!details.open;details.toggleAttribute('open',details.open);const summary=document.createElement('summary');summary.setAttribute('aria-label',`Parameters for ${step.id}`);summary.title='Double-click to edit parameters';details.append(summary);summary.append(title);heading.prepend(summary);card.append(details);const toggle=()=>{const open=componentDetails.hidden||componentDetails.dataset.stepId!==step.id;closeComponentDetails();if(open){stepOpen.set(step.id,true);showComponentDetails(step,title.textContent,details)}summary.setAttribute('aria-expanded',String(open))};summary.setAttribute('role','button');summary.tabIndex=0;summary.addEventListener('click',event=>event.preventDefault());card.addEventListener('dblclick',event=>{if(event.target.closest('input,button,textarea,select,.node-port,.stage-toggle'))return;event.preventDefault();event.stopPropagation();toggle()});summary.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle()}});summary.setAttribute('aria-expanded',String(details.open));
       const attributes=api.curveAttributes?.()[step.id];if(attributes){const info=document.createElement('p');info.className='curve-data-summary';info.textContent=`Curve · ${attributes.count} ${attributes.count===1?'curve':'curves'} · ${attributes.closed?'Closed':'Open'} · ${attributes.planar?'Planar':'Non-planar'} · Z ${attributes.minZ.toFixed(2)}–${attributes.maxZ.toFixed(2)} mm`;details.append(info)}
-      if(isFaceSketchOperation(step.operation))renderFaceSketchSettings({step,host:details,changed:api.changed,refresh,close:closeComponentDetails});
+      if(isFaceSketchOperation(step.operation)){
+        const start=()=>document.dispatchEvent(new CustomEvent(step.sketch?.plane||step.sketch?.inputId?'pathloom:face-sketch-resume':'pathloom:face-sketch-start',{detail:{stepId:step.id}}));
+        details.append(modeSwitch(step.id,'sketch.points','制御点',start));
+        renderFaceSketchSettings({step,host:details,mode:parameterMode(api.definition(),step.id,'sketch.points'),setPlane:plane=>setWorkplaneSketch(step.id,plane),changed:api.changed,refresh,close:closeComponentDetails});
+      }
       if(spec.recipe&&spec.code===undefined){const internals=document.createElement('div');internals.className='recipe-internals';internals.textContent='Internal components · '+spec.steps.map(inner=>OPERATIONS[inner.operation].label).join(' → ');details.append(internals)}
       if(spec)selector.append(option(step.id,step.label||spec.label));
       for(const[key,type]of Object.entries(spec.params)){
         const row=document.createElement('div');row.className='step-parameter';row.dataset.parameter=key;if(!spec.choices?.[key])row.addEventListener('contextmenu',event=>{event.stopPropagation();parameterContext(event,step,key,type)});const name=document.createElement('span');name.textContent=key;row.append(name);
         const resolved=resolveValue(api.definition(),step.params[key]),ref=api.definition().inputs.find(input=>input.id===step.params[key]?.input);
         if(ref){const shared=document.createElement('small');shared.className='parameter-reference';const owners=api.definition().steps.flatMap(owner=>Object.entries(owner.params).filter(([param,value])=>value?.input===ref.id&&!(owner.id===step.id&&param===key)).map(([param])=>`${api.definition().steps.indexOf(owner)+1}. ${operationSpec(api.definition(),owner).label} · ${param}`));shared.textContent=ref.printSetting?'↗ Print Settings · '+PRINT_PARAMETERS[ref.printSetting]:'↗ '+(owners.length?owners.join(', '):ref.name);row.append(shared)}
+        if(isGeometryParameter(step.operation,key,type)){
+          const pick=()=>api.pickPoint({step,z:resolveValue(api.definition(),step.params[key])[2],apply(value){
+            if(ref)ref.value=value;
+            else step.params[key]=value;
+            syncValues();
+            api.changed();
+          }});
+          row.append(modeSwitch(step.id,key,key,type==='point'?pick:null));
+          if(type==='curves')for(const source of api.definition().steps.slice(0,index)){
+            if(!step.params[key].some(id=>id==='step:'+source.id||id===source.id&&!api.definition().inputs.some(input=>input.id===id)))continue;
+            const edit=document.createElement('button');
+            edit.type='button';
+            edit.textContent=(source.label||source.id)+' のパラメータ';
+            edit.onclick=()=>{closeComponentDetails();stepOpen.set(source.id,true);renderSteps()};
+            row.append(edit);
+          }
+          if(parameterMode(api.definition(),step.id,key)==='manual'){
+            const hint=document.createElement('small');
+            hint.textContent=type==='point'?'手操作を押し、生成プレビューでXY位置を指定（Zを保持）':'グラフで曲線出力を '+key+' に接続';
+            row.append(hint);
+            details.append(row);
+            continue;
+          }
+        }
         if(type==='curves'){const curveInputs=[...api.definition().inputs.filter(i=>i.type==='curve'&&(spec.curveSelection==='any'||i.curve.closed)),...api.definition().steps.slice(0,index).filter(source=>['curve','contours','layers','paths'].includes(operationSpec(api.definition(),source)?.returns)).map(source=>({id:`step:${source.id}`,name:source.label||operationSpec(api.definition(),source).label,computed:true}))];for(const input of curveInputs){const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=step.params[key].includes(input.id);check.addEventListener('change',()=>{step.params[key]=check.checked?[...step.params[key],input.id]:step.params[key].filter(id=>id!==input.id);api.changed()});label.append(check,document.createTextNode(input.name));if(!input.computed)label.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();context(event,input.id)});row.append(label)}}
         else if(type==='boolean'){const check=document.createElement('input');check.type='checkbox';check.checked=resolved;check.addEventListener('change',()=>{step.params[key]=check.checked;api.changed()});row.append(check)}
         else if(spec.choices?.[key]){const select=document.createElement('select');select.setAttribute('aria-label',`${step.id} ${key}`);for(const choice of spec.choices[key]){const option=document.createElement('option');option.value=choice.value;option.textContent=choice.label;option.selected=choice.value===resolved;select.append(option)}select.addEventListener('change',()=>{step.params[key]=Number(select.value);api.changed()});row.append(select)}
@@ -203,5 +269,16 @@ export function initInputUi(api){
     if(refreshList)renderList();
   }
 
-  return{surfaceSelectionId:()=>surfaceId,surfaceSelectionIds:()=>faceSelection.size?[...faceSelection].filter(([,faces])=>faces.size).map(([id])=>id):surfaceId?[surfaceId]:[],selectFacesInRange(selection){for(const [id,faces]of selection){const current=faceSelection.get(id)||new Set();for(const face of faces)current.add(face);faceSelection.set(id,current)}surfaceId=[...faceSelection].find(([,faces])=>faces.size)?.[0]||null;if(surfaceId)openSurfaceEditor(surfaceId);else api.redraw()},transformSurface,clearSurfaceSelection(){surfaceId=null;faceSelection.clear();api.redraw()},selectSurface(id){surfaceId=id;faceSelection.clear();openSurfaceEditor(id)},selectedFaces:id=>faceSelection.get(id),selectFace(event,id,index){const input=api.definition().inputs.find(i=>i.id===id);if(!input?.brep||!Number.isInteger(index))return;const selected=faceSelection.get(id)||new Set();if(selected.has(index))selected.delete(index);else selected.add(index);if(selected.size)faceSelection.set(id,selected);else faceSelection.delete(id);surfaceId=id;openSurfaceEditor(id)},faceSketch:id=>api.definition().steps.find(step=>step.id===id)?.sketch,setWorkplaneSketch(stepId,plane){const step=api.definition().steps.find(item=>item.id===stepId);if(!step||!isFaceSketchOperation(step.operation)||!Object.hasOwn(DEFAULT_SKETCH_PLANES,plane))throw new Error('Choose XY, YZ or XZ for this sketch');delete step.source;delete step.pendingInputs;step.sketch={plane,points:unboundSketchPoints(step)};api.changed();refresh()},setFaceSketch(stepId,inputId,faceIndex){const input=api.definition().inputs.find(item=>item.id===inputId),step=api.definition().steps.find(item=>item.id===stepId);if(!step||!isFaceSketchOperation(step.operation)||!input?.brep)throw new Error('Select a STEP face for this sketch');if(input.faces?.[faceIndex]?.planar===false)throw new Error('Sketch components currently support planar STEP faces');step.source=`input:${inputId}`;step.sketch={inputId,faceIndex,points:unboundSketchPoints(step)};delete step.pendingInputs;api.changed();refresh()},appendFaceSketchPoint(stepId,point){const step=api.definition().steps.find(item=>item.id===stepId);if(!step?.sketch||step.sketch.points.length>=256)return false;const previous=step.sketch.points.at(-1),next=constrainFacePoint(point,previous,step.params.constraint);step.sketch.points.push(next.map(value=>Number(value.toFixed(3))));api.changed();refresh();return true},closeFaceSketch(stepId){const step=api.definition().steps.find(item=>item.id===stepId);if(!step?.sketch||!isFaceSketchOperation(step.operation))return false;step.params.closed=true;api.changed();refresh();return true},syncResults,syncValues,refresh,selected,choose,syncLinks,selectedId:()=>selectedId,highlightCadBindings:nodeEditor.highlightCadBindings,restoreSelection(id){selectedId=id;refresh()}};
+  function setWorkplaneSketch(stepId,plane){
+    const step=api.definition().steps.find(item=>item.id===stepId);
+    if(!step||!isFaceSketchOperation(step.operation)||!Object.hasOwn(DEFAULT_SKETCH_PLANES,plane))
+      throw new Error('Choose XY, YZ or XZ for this sketch');
+    if(step.sketch?.plane===plane)return;
+    delete step.source;
+    delete step.pendingInputs;
+    step.sketch={plane,points:unboundSketchPoints(step)};
+    api.changed();
+    refresh();
+  }
+  return{surfaceSelectionId:()=>surfaceId,surfaceSelectionIds:()=>faceSelection.size?[...faceSelection].filter(([,faces])=>faces.size).map(([id])=>id):surfaceId?[surfaceId]:[],selectFacesInRange(selection){for(const [id,faces]of selection){const current=faceSelection.get(id)||new Set();for(const face of faces)current.add(face);faceSelection.set(id,current)}surfaceId=[...faceSelection].find(([,faces])=>faces.size)?.[0]||null;if(surfaceId)openSurfaceEditor(surfaceId);else api.redraw()},transformSurface,clearSurfaceSelection(){surfaceId=null;faceSelection.clear();api.redraw()},selectSurface(id){surfaceId=id;faceSelection.clear();openSurfaceEditor(id)},selectedFaces:id=>faceSelection.get(id),selectFace(event,id,index){const input=api.definition().inputs.find(i=>i.id===id);if(!input?.brep||!Number.isInteger(index))return;const selected=faceSelection.get(id)||new Set();if(selected.has(index))selected.delete(index);else selected.add(index);if(selected.size)faceSelection.set(id,selected);else faceSelection.delete(id);surfaceId=id;openSurfaceEditor(id)},faceSketch:id=>api.definition().steps.find(step=>step.id===id)?.sketch,setWorkplaneSketch,setFaceSketch(stepId,inputId,faceIndex){const input=api.definition().inputs.find(item=>item.id===inputId),step=api.definition().steps.find(item=>item.id===stepId);if(!step||!isFaceSketchOperation(step.operation)||!input?.brep)throw new Error('Select a STEP face for this sketch');if(input.faces?.[faceIndex]?.planar===false)throw new Error('Sketch components currently support planar STEP faces');step.source=`input:${inputId}`;step.sketch={inputId,faceIndex,points:unboundSketchPoints(step)};delete step.pendingInputs;api.changed();refresh()},appendFaceSketchPoint(stepId,point){const step=api.definition().steps.find(item=>item.id===stepId);if(!step?.sketch||step.sketch.points.length>=256)return false;const previous=step.sketch.points.at(-1),next=constrainFacePoint(point,previous,step.params.constraint);step.sketch.points.push(next.map(value=>Number(value.toFixed(3))));api.changed();refresh();return true},closeFaceSketch(stepId){const step=api.definition().steps.find(item=>item.id===stepId);if(!step?.sketch||!isFaceSketchOperation(step.operation))return false;step.params.closed=true;api.changed();refresh();return true},syncResults,syncValues,refresh,selected,choose,syncLinks,selectedId:()=>selectedId,highlightCadBindings:nodeEditor.highlightCadBindings,restoreSelection(id){selectedId=id;refresh()}};
 }

@@ -50,6 +50,7 @@ export function copyGraphSelection(d, selection, positions) {
       step.operation === prefix + entry.id && step.version === entry.version));
   }
   return structuredClone({inputs, steps, outputs, registry,
+    parameterModes:d.editor?.parameterModes?.filter(item => selection.has(item.node)),
     positions:Object.fromEntries(Object.entries(positions).filter(([id]) => selection.has(id)))});
 }
 
@@ -95,6 +96,9 @@ export function pasteGraphSelection(definition, fragment, editor, offset) {
       source:ids.get(output.source) ?? null, toolSource:ids.get(output.toolSource)}));
   }
   d.editor = structuredClone({...d.editor,...editor});
+  for (const item of fragment.parameterModes || []) {
+    if (ids.has(item.node)) (d.editor.parameterModes ??= []).push({...item, node:ids.get(item.node)});
+  }
   const selection = new Set();
   for (const [oldId, newId] of ids) {
     if (!Object.hasOwn(fragment.positions,oldId)) continue;

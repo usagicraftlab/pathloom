@@ -1,3 +1,4 @@
+import {parameterMode} from './cad/parameter-modes.js';
 import {categoryOf, menuLayoutKey, readMenuLayout} from './cad/add-menu-layout.js';
 import {openMenuEditor} from './cad/add-menu-editor.js';
 import {explainOperationError} from './operation-feedback.js';
@@ -110,7 +111,8 @@ export function initCad(api){
       updateUndo();
     }
   }
-  inputUi=initInputUi({curveAttributes:()=>pending?{}:curveDataAttributes,definition:()=>definition,saveComponent:id=>openComponentSave(id),isSavedComponent:step=>isSavedComponent(step),layoutChanged:updateEditor,navigateBindings,editWithAi:id=>{setMode('generate');chat?.editStep(id)},previewStep,previewStepId:()=>selectedStep,sourceId:()=>sourceId,replace,changed:queueGenerate,redraw:drawInputs,visibilityChanged:input=>api.setInputVisibility(sourceId,input.id,input.visible),error:message=>api.toast(message,'error'),toast:message=>api.toast(message),printSettings:api.printSettings,printLinks:api.printLinks,setPrintLink:(target,key,on)=>api.setPrintLink(target,sourceId,key,on)});
+  let pointPick=null;
+  inputUi=initInputUi({pickPoint(target){pointPick=target;status('生成プレビューで位置をクリック（Escで取消）')},cancelPick(){pointPick=null;faceSketch?.cancel();gizmo?.refresh()},curveAttributes:()=>pending?{}:curveDataAttributes,definition:()=>definition,saveComponent:id=>openComponentSave(id),isSavedComponent:step=>isSavedComponent(step),layoutChanged:updateEditor,navigateBindings,editWithAi:id=>{setMode('generate');chat?.editStep(id)},previewStep,previewStepId:()=>selectedStep,sourceId:()=>sourceId,replace,changed:queueGenerate,redraw:drawInputs,visibilityChanged:input=>api.setInputVisibility(sourceId,input.id,input.visible),error:message=>api.toast(message,'error'),toast:message=>api.toast(message),printSettings:api.printSettings,printLinks:api.printLinks,setPrintLink:(target,key,on)=>api.setPrintLink(target,sourceId,key,on)});
   faceSketch=initFaceSketchController({canvas:api.preview().canvas,definition:()=>definition,inputUi,status:(message,kind)=>kind==='error'?api.toast(message,'error'):status(message),redraw:drawInputs});
   document.addEventListener('pathloom:cad-selection-navigation',event=>inputUi.highlightCadBindings(event.detail.bindingIds||[]));
   function syncPrintInputs(recalculate=true){const values=api.printSettings();let changed=false;for(const input of definition.inputs)if(input.printSetting&&Number.isFinite(values[input.printSetting])&&input.value!==values[input.printSetting]){input.value=values[input.printSetting];input.min=Math.min(input.min,input.value);input.max=Math.max(input.max,input.value);changed=true}if(changed){inputUi.syncValues();if(recalculate)queueGenerate()}return changed}
@@ -120,7 +122,21 @@ export function initCad(api){
   function setDrawing(value){drawing=value;const {controls}=api.preview();if(controls)controls.enabled=!value;if(value)status('Click to place curve points. Right-click finishes.');drawInputs()}
   function planePoint(event,z=0){const {THREE,camera,canvas}=api.preview();if(!THREE||!camera)return null;const rect=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1),camera);const hit=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,0,1),-z),hit))return null;const placement=api.placement(sourceId),a=-placement.rotation*Math.PI/180,x=hit.x-placement.x,y=hit.y-placement.y;return[Number((x*Math.cos(a)-y*Math.sin(a)).toFixed(3)),Number((x*Math.sin(a)+y*Math.cos(a)).toFixed(3))]}
   const {canvas}=api.preview();let selectionStart=null;
-  gizmo=initCadGizmo({preview:api.preview,error:message=>api.toast(message,'error'),selection(){if(workspaceMode==='model'||workspaceMode==='output'||!inputsGroup?.visible)return null;const ids=inputUi.surfaceSelectionIds(),items=ids.map(id=>{const input=definition.inputs.find(i=>i.id===id);return input?.brep?{id,data:input.brep.data,faces:new Set(inputUi.selectedFaces(id)||[])}:null}).filter(Boolean);if(!items.length)return null;return{items,faceSets:new Map(items.map(item=>[item.id,item.faces])),objects:inputsGroup.children.filter(n=>items.some(item=>item.id===n.userData.inputId))}},async commit(target,offset){const rotation=-api.placement(sourceId).rotation*Math.PI/180;const local=[offset[0]*Math.cos(rotation)-offset[1]*Math.sin(rotation),offset[0]*Math.sin(rotation)+offset[1]*Math.cos(rotation),offset[2]];await inputUi.transformSurface(target,local)}});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&pointPick){pointPick=null;status('')}});
+  document.addEventListener('pointerdown',event=>{if(event.target!==canvas)pointPick=null},true);
+  canvas.addEventListener('pointerdown',event=>{
+    if(!pointPick||event.button!==0)return;
+    const pick=pointPick;
+    pointPick=null;
+    if(workspaceMode!=='generate'&&workspaceMode!=='parameters'||!definition.steps.includes(pick.step))return;
+    const xy=planePoint(event,pick.z);
+    if(!xy){status('この視点ではXY平面に位置を指定できません。');return}
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    status('');
+    pick.apply([...xy,pick.z]);
+  },true);
+  gizmo=initCadGizmo({preview:api.preview,error:message=>api.toast(message,'error'),selection(){if(workspaceMode==='model'||workspaceMode==='output'||!inputsGroup?.visible)return null;const ids=inputUi.surfaceSelectionIds(),items=ids.map(id=>{const input=definition.inputs.find(i=>i.id===id);return input?.brep&&!input.cadBinding&&!input.liveSource?{id,data:input.brep.data,faces:new Set(inputUi.selectedFaces(id)||[])}:null}).filter(Boolean);if(!items.length||items.length!==ids.length||items.some(item=>parameterMode(definition,'input:'+item.id,'value')==='numeric'))return null;return{items,faceSets:new Map(items.map(item=>[item.id,item.faces])),objects:inputsGroup.children.filter(n=>items.some(item=>item.id===n.userData.inputId))}},async commit(target,offset){const rotation=-api.placement(sourceId).rotation*Math.PI/180;const local=[offset[0]*Math.cos(rotation)-offset[1]*Math.sin(rotation),offset[0]*Math.sin(rotation)+offset[1]*Math.cos(rotation),offset[2]];await inputUi.transformSurface(target,local)}});
   document.addEventListener('pathloom:geometry-selection',event=>{if(event.detail.owner!=='inputs')inputUi.clearSurfaceSelection()});
   function pickCadFace(event){const {THREE,camera}=api.preview();if(!THREE||!camera||!inputsGroup?.visible)return null;const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2),camera);return ray.intersectObject(inputsGroup,true).find(hit=>hit.object.userData.triangleFaces)}
   initFaceRangeSelection({preview:api.preview,enabled:()=>workspaceMode!=='model'&&workspaceMode!=='output'&&inputsGroup?.visible&&!gizmo.isBusy(),objects:()=>inputsGroup?.children.filter(n=>n.userData.inputId&&definition.inputs.find(input=>input.id===n.userData.inputId)?.brep)||[],click(event){const hit=pickCadFace(event);if(hit){document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));inputUi.selectFace(event,hit.object.userData.inputId,hit.object.userData.triangleFaces[hit.faceIndex])}},select(selection){document.dispatchEvent(new CustomEvent('pathloom:geometry-selection',{detail:{owner:'inputs'}}));inputUi.selectFacesInRange(selection)}});
@@ -130,7 +146,7 @@ export function initCad(api){
   canvas.addEventListener('pointerdown',event=>{
     if(event.button!==0||workspaceMode==='output'||workspaceMode==='model'||!$('cadShowInputs').checked)return;const {THREE,camera}=api.preview();if(!THREE||!camera)return;const rect=canvas.getBoundingClientRect(),placement=api.placement(sourceId),a=placement.rotation*Math.PI/180;let nearest=14;drag=null;
     for(const input of definition.inputs.filter(input=>input.visible&&input.exposed===true)){
-      if(input.cadBinding)continue;const points=input.type==='point'?[input.value]:input.type==='curve'?input.curve.points:[];
+      if(input.cadBinding||parameterMode(definition,'input:'+input.id,'value')==='numeric')continue;const points=input.type==='point'?[input.value]:input.type==='curve'?input.curve.points:[];
       points.forEach(([x,y,z=.1],index)=>{const point=new THREE.Vector3(x*Math.cos(a)-y*Math.sin(a)+placement.x,x*Math.sin(a)+y*Math.cos(a)+placement.y,z).project(camera),distance=Math.hypot((point.x+1)*rect.width/2+rect.left-event.clientX,(1-point.y)*rect.height/2+rect.top-event.clientY);if(distance<nearest){nearest=distance;drag={inputId:input.id,index,z:input.type==='point'?z:0}}});
     }
     if(!drawing&&!drag)return;
@@ -337,7 +353,7 @@ export function initCad(api){
       if(!input&&used){definitionVersion++;chat?.discard();cancelJob();markPending(`CAD input ${old.name}: ${status}`)}
       inputUi.refresh();if(input)drawInputs();
     },
-    liveContext:()=>`${generatorKey}:${liveEpoch}`,upsertRhinoBrep(payload,shape){const next=updateRhinoInput(definition,payload,shape);inputUi.clearSurfaceSelection();replace(next)},snapshot:()=>({sourceId,...(!sourceId&&definition.editor?.componentGroups?{groupedDraft:clone(definition)}:{}),selectedInputId:inputUi.selectedId(),previewStepId:selectedStep,mode:workspaceMode,chat:chat.snapshot()}),isProcessing:()=>workspaceMode!=='output'&&!$('cadPanel').hidden,refreshInputs:drawInputs,
+    liveContext:()=>`${generatorKey}:${liveEpoch}`,upsertRhinoBrep(payload,shape){const next=updateRhinoInput(definition,payload,shape);inputUi.clearSurfaceSelection();replace(next)},snapshot:()=>({sourceId,...(!sourceId&&(definition.editor?.componentGroups||definition.editor?.parameterModes)?{groupedDraft:clone(definition)}:{}),selectedInputId:inputUi.selectedId(),previewStepId:selectedStep,mode:workspaceMode,chat:chat.snapshot()}),isProcessing:()=>workspaceMode!=='output'&&!$('cadPanel').hidden,refreshInputs:drawInputs,
   };
   render();updateUndo();api.lockPreview(true);loadLibrary();generate();
 }

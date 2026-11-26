@@ -802,7 +802,7 @@ initCad({
   setComponentMetadata(id,stepId,metadata){const step=sourceState.get(id)?.generator?.steps.find(s=>s.id===stepId);if(step)Object.assign(step,structuredClone(metadata))},
   syncCadBinding(update){syncCadBindingSources(sourceState.values(),update);refreshVisibility();requestPreviewRender()},
   syncCadInput(id,input){const source=sourceState.get(id);if(!source?.generator)return;for(const sibling of sourceState.values())if(sibling===source||source.generatorGroup&&sibling.generatorGroup===source.generatorGroup){const target=sibling.generator?.inputs?.find(i=>i.id===input.id);if(target)Object.assign(target,structuredClone(input))}},
-  setEditorState(id,editor){const source=sourceState.get(id);if(source?.generator)source.generator.editor=structuredClone(editor)},
+  setEditorState(id,editor){const source=sourceState.get(id);if(source?.generator)for(const sibling of sourceState.values())if(sibling.generator&&(sibling===source||source.generatorGroup&&sibling.generatorGroup===source.generatorGroup))sibling.generator.editor=structuredClone(editor)},
   lockPreview(active){if(active){$('#layerSlider').value=$('#layerSlider').max;$('#pathSlider').value=$('#pathSlider').max;inspectingLayerPaths=false}refreshVisibility()},
   setInputVisibility(sourceId,inputId,visible){const source=sourceState.get(sourceId);if(!source?.generator)return;const definition=migrateDefinition(source.generator),input=definition.inputs.find(input=>input.id===inputId);if(input){input.visible=visible;source.generator=definition;syncPrintLinks()}},
   printSettings:()=>Object.fromEntries(BASIC_FIELDS.map(id=>[id,Number($('#'+id).value)])),

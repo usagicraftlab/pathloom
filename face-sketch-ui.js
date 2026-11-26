@@ -1,15 +1,20 @@
+import {parameterMode} from './cad/parameter-modes.js';
 import {DEFAULT_SKETCH_PLANES,facePointToUv,faceUvToPoint,isFaceSketchOperation,sketchPlane,surfaceFromInput} from './face-sketch.js';
 export const FACE_SKETCH_TUNING={doubleClickMs:400,doubleClickPx:6,autoCloseDistance:2.5,plateHalfSize:60,plateOpacity:0.16};
 
 const button=(label,action)=>{const node=document.createElement('button');node.type='button';node.textContent=label;node.addEventListener('click',action);return node};
 
-export function renderFaceSketchSettings({step,host,changed,refresh,close}){
+export function renderFaceSketchSettings({step,host,mode,setPlane,changed,refresh,close}){
   const label=step.operation==='face-spline'?'Spline':'Polyline';
   const editor=document.createElement('section');editor.className='face-sketch-settings';
   const status=document.createElement('p');status.className='hint';
   const isWorkplane=!!step.sketch?.plane;
   status.textContent=step.sketch?`${isWorkplane?step.sketch.plane+'平面':step.sketch.inputId?`STEP面 ${step.sketch.faceIndex+1}`:'面未選択'} · ${step.sketch.points.length}点`:`${label}を作成する平面を選択してください。`;
-  const chooseWorkplane=plane=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-plane',{detail:{stepId:step.id,plane}}));close()};
+  const chooseWorkplane=plane=>{
+    if(mode==='numeric'){setPlane(plane);return}
+    document.dispatchEvent(new CustomEvent('pathloom:face-sketch-plane',{detail:{stepId:step.id,plane}}));
+    close();
+  };
   if(isFaceSketchOperation(step.operation))for(const plane of Object.keys(DEFAULT_SKETCH_PLANES))editor.append(button(`${plane}平面`,()=>chooseWorkplane(plane)));
   const start=()=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-step',{detail:{stepId:step.id}}));close()};
   editor.append(button(isWorkplane?'STEP面に切り替え':'STEP面を選択',start));
@@ -17,7 +22,14 @@ export function renderFaceSketchSettings({step,host,changed,refresh,close}){
     const resume=()=>{document.dispatchEvent(new CustomEvent('pathloom:face-sketch-resume',{detail:{stepId:step.id}}));close()};
     const undo=button('最後の点を戻す',()=>{step.sketch.points.pop();changed();refresh()});undo.disabled=!step.sketch.points.length;
     const clear=button('点をクリア',()=>{step.sketch.points=[];changed();refresh()});clear.disabled=!step.sketch.points.length;
-    editor.append(button('点を追加',resume),undo,clear);
+    if(mode!=='numeric')editor.append(button('点を追加',resume));
+    if(mode==='numeric'){
+      const add=button('座標行を追加',()=>{step.sketch.points.push([0,0]);changed();refresh()});
+      add.disabled=step.sketch.points.length>=256;
+      editor.append(add);
+    }
+    editor.append(undo,clear);
+    if(mode==='manual'){editor.prepend(status);host.append(editor);return}
     
     // 点リスト編集UI
     const pointsContainer=document.createElement('div');
@@ -59,17 +71,19 @@ export function renderFaceSketchSettings({step,host,changed,refresh,close}){
     }
     editor.append(pointsContainer);
   }
+  editor.prepend(status);
   host.append(editor);
 }
 
 export function initFaceSketchController({canvas,definition,inputUi,status,redraw}){
   let mode=null;
+  function checkOwner(){if(mode&&mode.definition!==definition())mode=null}
   // ダブルクリック判定用の前回のクリック情報
   let lastClickTime = 0;
   let lastClickPosition = { x: 0, y: 0 };
   let currentClickTime = 0;
   const isDoubleClick=event=>currentClickTime-lastClickTime<FACE_SKETCH_TUNING.doubleClickMs&&Math.hypot(event.clientX-lastClickPosition.x,event.clientY-lastClickPosition.y)<FACE_SKETCH_TUNING.doubleClickPx;
-  const begin=(stepId,phase)=>{mode={stepId,phase};const step=definition().steps.find(item=>item.id===stepId),label=step?.operation==='face-spline'?'Spline':'Polyline';status(phase==='choose'&&isFaceSketchOperation(step?.operation)?`${label}: 色付きの平面プレート、またはSTEP面をクリックしてください。`:phase==='choose'||phase==='face'?`${label}を作成するSTEPの平面をクリックしてください。`:'クリックして点を追加します。左ダブルクリックで終了します。');redraw()};
+  const begin=(stepId,phase)=>{mode={definition:definition(),stepId,phase};const step=definition().steps.find(item=>item.id===stepId),label=step?.operation==='face-spline'?'Spline':'Polyline';status(phase==='choose'&&isFaceSketchOperation(step?.operation)?`${label}: 色付きの平面プレート、またはSTEP面をクリックしてください。`:phase==='choose'||phase==='face'?`${label}を作成するSTEPの平面をクリックしてください。`:'クリックして点を追加します。左ダブルクリックで終了します。');redraw()};
   document.addEventListener('pathloom:face-sketch-start',event=>begin(event.detail.stepId,'choose'));
   document.addEventListener('pathloom:face-sketch-plane',event=>{inputUi.setWorkplaneSketch(event.detail.stepId,event.detail.plane);begin(event.detail.stepId,'points')});
   document.addEventListener('pathloom:face-sketch-step',event=>begin(event.detail.stepId,'face'));
@@ -78,8 +92,9 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
   canvas.addEventListener('dblclick',event=>{if(!mode)return;event.preventDefault();event.stopPropagation();mode=null;status('');redraw()},true);
 
   return{
-    isActive:()=>!!mode,
-    cacheState(){const sketch=mode&&inputUi.faceSketch(mode.stepId);return[mode?.stepId,JSON.stringify(sketch?.points)]},
+    cancel(){mode=null;lastClickTime=0;redraw()},
+    isActive(){checkOwner();return !!mode},
+    cacheState(){checkOwner();const sketch=mode&&inputUi.faceSketch(mode.stepId);return[mode?.stepId,JSON.stringify(sketch?.points)]},
     draw(THREE,group){
       if(mode?.phase==='choose'){
         const step=definition().steps.find(item=>item.id===mode.stepId);
@@ -101,6 +116,7 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
       const handles=new THREE.Points(new THREE.BufferGeometry().setFromPoints(vertices),new THREE.PointsMaterial({color:0x1677c8,size:10,sizeAttenuation:false,depthTest:false}));handles.renderOrder=25;group.add(handles);
     },
     handleWorkplanePointer(event,{THREE,camera,canvas:previewCanvas,placement}){
+      checkOwner();
       if(!mode||mode.phase!=='points')return false;
       const sketch=inputUi.faceSketch(mode.stepId);if(!sketch?.plane)return false;
       const now=currentClickTime=Date.now();      if(isDoubleClick(event)){mode=null;status('');redraw();return true}
@@ -117,6 +133,7 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
       redraw();return true;
     },
     handleHit(hit,event,pick){
+      checkOwner();
       if(!mode)return false;
       if(mode.phase==='choose'&&!hit){
         if(pick&&event){
@@ -141,7 +158,7 @@ export function initFaceSketchController({canvas,definition,inputUi,status,redra
       const data=hit.object.userData,faceIndex=data.triangleFaces[hit.faceIndex];
       try{
         if(mode.phase==='choose'||mode.phase==='face'){
-          inputUi.setFaceSketch(mode.stepId,data.inputId,faceIndex);mode.phase='points';status('面上をクリックして点を追加します。左ダブルクリックで終了します。');
+          inputUi.setFaceSketch(mode.stepId,data.inputId,faceIndex);if(parameterMode(definition(),mode.stepId,'sketch.points')==='numeric'){mode=null;status('詳細でUV座標を入力してください。');redraw();return true}mode.phase='points';status('面上をクリックして点を追加します。左ダブルクリックで終了します。');
         }else{
           const sketch=inputUi.faceSketch(mode.stepId);
           if(event){const now=currentClickTime=Date.now();if(isDoubleClick(event)){mode=null;status('');redraw();return true}lastClickTime=now;lastClickPosition={x:event.clientX,y:event.clientY}}

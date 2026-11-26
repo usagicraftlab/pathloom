@@ -534,3 +534,7 @@ body[data-workspace-mode=model] .view-axis-buttons.axis-orbit{right:calc(var(--c
 .add-menu-editor label{display:grid;gap:3px;margin-top:6px}
 .add-menu-editor select,.add-menu-editor input{box-sizing:border-box;width:100%;min-width:0;font:inherit}
 .add-menu-editor [role=alert]:empty{display:none}
+
+.geometry-mode{display:flex;gap:3px;align-items:center}
+.geometry-mode button{padding:2px 7px;font-size:11px}
+.geometry-mode button[aria-pressed=true]{background:var(--accent);color:white}
