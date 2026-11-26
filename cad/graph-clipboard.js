@@ -94,7 +94,7 @@ export function pasteGraphSelection(definition, fragment, editor, offset) {
     ids.set(output.nodeId, appendPrintOutput(d, {...output,
       source:ids.get(output.source) ?? null, toolSource:ids.get(output.toolSource)}));
   }
-  d.editor = structuredClone(editor);
+  d.editor = structuredClone({...d.editor,...editor});
   const selection = new Set();
   for (const [oldId, newId] of ids) {
     if (!Object.hasOwn(fragment.positions,oldId)) continue;

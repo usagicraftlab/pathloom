@@ -521,3 +521,11 @@ body[data-workspace-mode=model] .view-axis-buttons.axis-orbit{right:calc(var(--c
 .model-options-items>button[aria-pressed=true]{box-shadow:inset 3px 0 #80c8b5;background:#80c8b522}
 #modelWorkplaneBack:disabled{opacity:.3}
 #modelWorkplaneBack svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+.component-outliner{flex:0 1 auto;max-height:44%;overflow:auto;padding:4px 8px;background:var(--panel-bg,#f7f9fb);font-size:12px}
+.component-outliner summary{cursor:pointer;padding:4px 0}
+.component-outliner details{margin:4px 0 4px 8px;border-left:1px solid #ccd6df;padding-left:8px}
+.component-outliner form,.component-outliner label{display:flex;align-items:center;gap:5px;margin:4px 0}
+.component-outliner input,.component-outliner label span{flex:1;min-width:0;overflow-wrap:anywhere}
+.component-outliner select{max-width:50%}
+.component-outliner fieldset{min-width:0;margin:6px 0;padding:0 6px;border:1px solid #ccd6df}

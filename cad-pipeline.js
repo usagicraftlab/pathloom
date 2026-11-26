@@ -1,3 +1,4 @@
+import {reconcileComponentGroups} from './cad/component-groups.js';
 import {printIntroSettings,addPrintIntro} from './print-intro.js';
 import {validateStepMeshes,validateEditableShape} from './step-import.js';
 import {sliceMeshesToPaths} from './step-geometry.js';
@@ -158,7 +159,7 @@ export function emptyGeometryDefinition(){
 }
 export function validatePipeline(raw){
   if(raw?.programs!==undefined){if(!Array.isArray(raw.programs)||raw.programs.some(p=>p.code===undefined))throw new Error('Invalid code Component registry');checkedRecipes({...raw,recipes:raw.programs})}
-  if(raw?.recipes!==undefined){const d=checkedRecipes(raw);const expanded=validatePipeline(expandRecipes(d));d.inputs=expanded.inputs;if(d.printOutput===null){d.output=null;delete d.toolOutput}return d}
+  if(raw?.recipes!==undefined){const d=checkedRecipes(raw);const expanded=validatePipeline(expandRecipes(d));d.inputs=expanded.inputs;reconcileComponentGroups(d,printOutputNodes(d));if(d.printOutput===null){d.output=null;delete d.toolOutput}return d}
   if(!raw||raw.version!==2||raw.id!=='pipeline')throw new Error('Unsupported pipeline version');
   const d=structuredClone(raw);validateEditorState(d.editor);if(d.printOutput===null){d.output=null;delete d.toolOutput;if(d.printOutputs?.length)throw new Error('Invalid Print output settings')}else if(d.printOutput!==undefined){if(!d.printOutput||typeof d.printOutput!=='object'||Array.isArray(d.printOutput)||d.printOutput.intro!==undefined&&(!d.printOutput.intro||typeof d.printOutput.intro!=='object'||Array.isArray(d.printOutput.intro)))throw new Error('Invalid Print output settings');printIntroSettings(d.printOutput)}
   if(typeof d.name!=='string'||!d.name.trim()||d.name.length>120)throw new Error('Invalid generator name');
@@ -218,6 +219,7 @@ export function validatePipeline(raw){
   if(d.printOutputs!==undefined&&(!Array.isArray(d.printOutputs)||d.printOutputs.length>31))throw new Error('Too many Print outputs');
   const outputIds=new Set();for(const output of printOutputNodes(d)){if(!idValid(output.id)||outputIds.has(output.id)||typeof output.name!=='string'||!output.name.trim()||output.name.length>120||output.source!==null&&!['curve','contours','layers','paths'].includes(results.get(output.source)))throw new Error('Invalid Print output object');outputIds.add(output.id);if(output.toolSource!==undefined&&results.get(output.toolSource)!=='tool-info')throw new Error('Print output Tool input needs Tool information');printIntroSettings(output)}
   if(d.output!==null&&!['curve','paths','layers','contours'].includes(results.get(d.output)))throw new Error('Print output needs planar Curve geometry or Toolpaths');if(d.toolOutput!==undefined&&results.get(d.toolOutput)!=='tool-info')throw new Error('Print output Tool input needs Tool information');
+  reconcileComponentGroups(d,printOutputNodes(d));
   return d;
 }
 export function usedBy(definition,inputId){return definition.steps.filter(step=>step.source===`input:${inputId}`||inputReferences(step).includes(inputId)||curveInputReferences(step,operationSpec(definition,step)).includes(inputId)).map(step=>step.id)}

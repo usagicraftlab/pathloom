@@ -1,3 +1,4 @@
+import {createComponentOutliner} from './cad/component-outliner.js';
 import {copyGraphSelection,pasteGraphSelection} from './cad/graph-clipboard.js';
 import {createAiCanvasCard} from './cad-ai-card.js';
 import {printOutputNodes,isPrintOutputNode,operationSpec,geometrySourceType} from './cad-pipeline.js';
@@ -28,6 +29,12 @@ export function initNodeEditor(host,api){
   const viewport=document.createElement('div');viewport.className='node-viewport';viewport.tabIndex=0;viewport.setAttribute('aria-label','Processing node graph');
   const world=document.createElement('div');world.className='node-world';const wires=svg('svg');wires.classList.add('node-wires');world.append(wires);viewport.append(world);host.replaceChildren(toolbar,viewport);
   let nodes=new Map(),definition=null,view={x:20,y:20,zoom:1},positions={},gesture=null,connecting=null,mouse=null,selectedEdge=null,frame=null,suppressClick=false,deferredLayout=null,selection=new Set(),cadBindingHighlights=[];
+  const outliner=createComponentOutliner(api.definition,()=>selection,groups=>{
+    const d=api.definition();
+    api.layoutChanged({nodes:{}, ...d.editor, componentGroups:groups}, true);
+    outliner.refresh();
+  });
+  host.insertBefore(outliner.panel,viewport);
   const aiCard=createAiCanvasCard({world,viewport,composePosition(targetId){const p=positions[targetId];if(p)return {x:p.x,y:p.y+100};return {x:(viewport.clientWidth/2-view.x)/view.zoom,y:(100-view.y)/view.zoom}},onComplete({stepId}){const node=nodes.get(stepId);if(node){selection=new Set([stepId]);paintSelection();node.classList.add('component-born');setTimeout(()=>node.classList.remove('component-born'),1200)}}});
   let composeTimer=null;
   const marquee=document.createElement('div');marquee.className='node-marquee';marquee.hidden=true;viewport.append(marquee);
@@ -41,8 +48,8 @@ export function initNodeEditor(host,api){
     if(!definition)return;
     api.navigateBindings?.(bindingIdsForGraphSelection(definition,{nodeIds:[...selection],edge:selectedEdge}),{kind});
   }
-  function paintSelection(){copyButton.disabled=!selection.size;for(const[id,node]of nodes)node.classList.toggle('node-selected',selection.has(id));paintCadHighlights()}
-  function persist(){api.layoutChanged({nodes:structuredClone(positions),view:{...view}})}
+  function paintSelection(){if(outliner.panel.open)outliner.selectionChanged();copyButton.disabled=!selection.size;for(const[id,node]of nodes)node.classList.toggle('node-selected',selection.has(id));paintCadHighlights()}
+  function persist(){api.layoutChanged({...api.definition().editor,nodes:structuredClone(positions),view:{...view}})}
   function transform(){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.zoom})`;aiCard.setZoom(view.zoom)}
   function local(event){const rect=viewport.getBoundingClientRect();return{x:(event.clientX-rect.left-view.x)/view.zoom,y:(event.clientY-rect.top-view.y)/view.zoom}}
   function redraw(){if(frame!==null)return;frame=requestAnimationFrame(()=>{frame=null;drawWires()})}
@@ -82,7 +89,7 @@ export function initNodeEditor(host,api){
     if(!isPrintOutputNode(id)){const outputs=document.createElement('div');outputs.className='node-output-ports';const type=types[spec?.returns]||'Geometry',content=id.startsWith('input:')?definition.inputs.find(i=>`input:${i.id}`===id)?.name:['curve','contours','layers'].includes(spec?.returns)?'Shape':spec?.returns==='surface'?'Shape':spec?.returns==='points'?(step?.operation==='divide-curve'?'Samples':'Position'):spec?.returns==='tool-info'?'Tool assignment':'Print paths';outputs.append(port(id,'out',type,'source',content));node.append(outputs)}
   }
   function render(cards,d){
-    definition=d;connecting=null;mouse=null;const previous=positions;nodes=new Map();world.querySelectorAll('.graph-node').forEach(node=>node.remove());
+    definition=d;outliner.refresh();connecting=null;mouse=null;const previous=positions;nodes=new Map();world.querySelectorAll('.graph-node').forEach(node=>node.remove());
     for(const input of d.inputs.filter(i=>['curve','point','surface'].includes(i.type))){const id=`input:${input.id}`,node=document.createElement('article');node.className='graph-node geometry-node';node.dataset.inputId=input.id;if(input.cadBinding){node.dataset.cadBindingId=input.cadBinding.id;node.classList.toggle('cad-binding-error',input.cadBinding.status!=='ready')}const title=document.createElement('div');title.className='operation-heading';title.textContent=input.name;const type=document.createElement('div');type.className='node-type';type.textContent=input.type==='point'?'Point':input.type==='surface'?'Surface':'Curve';node.append(title);if(input.type==='surface'){const file=document.createElement('small');file.className='step-input-filename';file.textContent=input.liveSource?'Live · '+input.liveSource:input.filename||'Choose STEP…';file.title=input.filename;node.append(file)}if(input.type==='point'){const coordinates=document.createElement('div');coordinates.className='node-point-coordinates';for(let axis=0;axis<3;axis++){const label=document.createElement('label');label.textContent='XYZ'[axis];const field=document.createElement('input');field.type='number';field.step='.1';field.value=input.value[axis];field.setAttribute('aria-label',`${input.name} ${'XYZ'[axis]}`);field.addEventListener('change',()=>{const next=structuredClone(api.definition()),point=next.inputs.find(i=>i.id===input.id),value=Number(field.value);if(!field.value||!Number.isFinite(value)){field.value=input.value[axis];return}point.value[axis]=value;try{api.replace(next)}catch(error){api.error(error.message)}});label.append(field);coordinates.append(label)}node.append(coordinates)}node.addEventListener('dblclick',event=>{if(event.target.closest('input,button,textarea,select,.node-port'))return;event.preventDefault();event.stopPropagation();api.inspectInput(event,input.id)});nodes.set(id,node);addPorts(id,node,{returns:input.type});world.append(node)}
     for(const card of cards){const id=card.dataset.stepId;card.classList.add('graph-node');nodes.set(id,card);addPorts(id,card,operationSpec(d,d.steps.find(s=>s.id===id)),d.steps.find(s=>s.id===id));world.append(card)}
     for(const descriptor of printOutputNodes(d)){const output=document.createElement('article');output.className='graph-node final-node';output.innerHTML='<div class="operation-heading print-output-heading"><svg class="print-output-icon" viewBox="0 0 24 24" role="img" aria-label="3D printer"><path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7zM17 11h1"/></svg><span>Print output</span></div>';output.addEventListener('dblclick',event=>{if(!event.target.closest('.node-port'))api.inspectOutput?.(event,descriptor.nodeId)});output.tabIndex=0;output.addEventListener('keydown',event=>{if(event.key==='Enter')api.inspectOutput?.(event,descriptor.nodeId)});output.dataset.outputId=descriptor.nodeId;const name=document.createElement('small');name.className='print-object-name';name.textContent=descriptor.name;name.title=descriptor.name;output.append(name);nodes.set(descriptor.nodeId,output);addPorts(descriptor.nodeId,output);world.append(output);}
@@ -152,7 +159,7 @@ export function initNodeEditor(host,api){
     control.addEventListener('click',()=>{try{action();viewport.focus()}catch(error){api.error(error.message)}});
   }
   document.addEventListener('keydown',event=>{
-    if(document.body.dataset.workspaceMode!=='generate'||viewport.clientWidth<10||event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),.workspace-modes,.operation-context,.component-details-panel,#cadInputInspector')||document.querySelector('dialog[open],.modal-backdrop:not([hidden])'))return;
+    if(document.body.dataset.workspaceMode!=='generate'||viewport.clientWidth<10||event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),.workspace-modes,.component-outliner,.operation-context,.component-details-panel,#cadInputInspector')||document.querySelector('dialog[open],.modal-backdrop:not([hidden])'))return;
     const command=event.metaKey||event.ctrlKey,key=event.key.toLowerCase();let handled=true;
     if(command&&key==='a'){selectedEdge=null;selection=event.shiftKey?new Set():new Set(nodes.keys());paintSelection();redraw();viewport.focus({preventScroll:true})}
     else if(command&&!event.altKey&&!event.shiftKey&&(key==='c'||key==='v')){

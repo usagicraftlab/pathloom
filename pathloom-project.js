@@ -77,7 +77,11 @@ function validateLegacyProject(input){
   if(project.layout!==undefined){const layout=project.layout;
     if(!layout||typeof layout.autoArrangeEnabled!=='boolean'||!['rectangular','staggered','diamond'].includes(layout.gridPattern)||!['gridColumns','gridRows'].every(key=>Number.isInteger(layout[key])&&layout[key]>0)||!['gridSpacingX','gridSpacingY'].every(key=>finite(layout[key])&&layout[key]>=0)||!finite(layout.gridRowOffset)||Math.abs(layout.gridRowOffset)>100||!finite(layout.gridRotation)||Math.abs(layout.gridRotation)>180)throw new Error('Invalid layout settings');
   }
-  if(project.cad?.previewStepId!=null){const source=project.sources.find(source=>source.id===project.cad.sourceId);if(typeof project.cad.previewStepId!=='string'||!source?.generator?.steps?.some(step=>step.id===project.cad.previewStepId))throw new Error('Invalid processing preview stage')}
+  if(project.cad?.groupedDraft!==undefined){
+    if(project.cad.sourceId!=null)throw new Error('Grouped draft already has a source');
+    project.cad.groupedDraft=validateDefinition(project.cad.groupedDraft);
+  }
+  if(project.cad?.previewStepId!=null){const source=project.sources.find(source=>source.id===project.cad.sourceId);if(typeof project.cad.previewStepId!=='string'||!(source?.generator||project.cad.groupedDraft)?.steps?.some(step=>step.id===project.cad.previewStepId))throw new Error('Invalid processing preview stage')}
   if(project.cad?.mode!==undefined&&!['model','generate','parameters','output'].includes(project.cad.mode))throw new Error('Invalid workspace mode');
   return project;
 }
